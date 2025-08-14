@@ -1,0 +1,98 @@
+# Optimized Electron Builder Configuration for Glass
+# Target: 40MB bundle size (50% reduction from 80MB)
+
+appId: com.mindstream.glass
+productName: MindStream Glass
+
+publish:
+    provider: github
+    owner: mindstream-ai
+    repo: glass
+    releaseType: draft
+
+protocols:
+    name: MindStream Protocol
+    schemes: 
+        - mindstream
+
+# Optimized file inclusion - selective and minimal
+files:
+    - "src/**/*"
+    - "package.json"
+    - "mindstream_web/backend_node/**/*"
+    - "mindstream_web/out/**/*"
+    # Exclude source files that shouldn't be in production
+    - "!src/**/*.{ts,tsx}"
+    - "!src/**/test/**"
+    - "!src/**/*.test.js"
+    - "!src/**/*.spec.js"
+    - "!src/**/*.map"
+    - "!**/node_modules/electron/**"
+    - "!**/node_modules/.cache/**"
+    - "!**/node_modules/**/test/**"
+    - "!**/node_modules/**/tests/**"
+    - "!**/node_modules/**/*.md"
+    - "!**/node_modules/**/*.ts"
+    - "!**/node_modules/**/*.d.ts"
+    - "!**/node_modules/**/docs/**"
+    - "!**/node_modules/**/examples/**"
+    - "!**/node_modules/**/coverage/**"
+    # Exclude heavy AI model files that can be downloaded separately
+    - "!**/node_modules/**/models/**"
+    - "!**/node_modules/**/weights/**"
+
+# Additional resources - only essential web build
+extraResources:
+    - from: "mindstream_web/out"
+      to: "out"
+      filter: ["**/*", "!**/*.map", "!**/*.md"]
+
+# Minimize ASAR exceptions - only truly needed binaries
+asarUnpack:
+    - "**/node_modules/sharp/**/*"
+    - "**/node_modules/@img/**/*"
+    - "**/node_modules/better-sqlite3/**/*"
+    - "src/ui/assets/SystemAudioDump"
+
+# Externalize heavy dependencies to reduce main bundle
+externals:
+    - "sharp"
+    - "better-sqlite3"
+
+# Directory compression and optimization
+compression: "maximum"
+
+# Platform-specific configurations with size optimizations
+win:
+    icon: "src/ui/assets/logo.ico"
+    target:
+        - target: "nsis"
+          arch: "x64"
+        - target: "portable"
+          arch: "x64"
+    requestedExecutionLevel: "asInvoker"
+
+mac:
+    category: "public.app-category.utilities"
+    icon: "src/ui/assets/logo.icns"
+    minimumSystemVersion: "11.0"
+    hardenedRuntime: true
+    entitlements: "entitlements.plist"
+    entitlementsInherit: "entitlements.plist"
+    target:
+      - target: "dmg"
+        arch: "universal"
+      - target: "zip"
+        arch: "universal"
+
+# NSIS installer optimization
+nsis:
+    oneClick: false
+    perMachine: false
+    allowToChangeInstallationDirectory: true
+    deleteAppDataOnUninstall: true
+    createDesktopShortcut: "always"
+    createStartMenuShortcut: true
+    shortcutName: "MindStream Glass"
+    # Compress installer for smaller download
+    compression: "maximum"

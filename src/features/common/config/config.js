@@ -7,10 +7,10 @@ class Config {
     constructor() {
         this.env = process.env.NODE_ENV || 'development';
         this.defaults = {
-            apiUrl: process.env.pickleglass_API_URL || 'http://localhost:9001',
+            apiUrl: process.env.mindstream_API_URL || 'http://localhost:9001',
             apiTimeout: 10000,
             
-            webUrl: process.env.pickleglass_WEB_URL || 'http://localhost:3000',
+            webUrl: process.env.mindstream_WEB_URL || 'http://localhost:3000',
             
             enableJWT: false,
             fallbackToHeaderAuth: false,
@@ -38,13 +38,13 @@ class Config {
     }
     
     loadEnvironmentConfig() {
-        if (process.env.pickleglass_API_URL) {
-            this.config.apiUrl = process.env.pickleglass_API_URL;
+        if (process.env.mindstream_API_URL) {
+            this.config.apiUrl = process.env.mindstream_API_URL;
             console.log(`[Config] API URL from env: ${this.config.apiUrl}`);
         }
         
-        if (process.env.pickleglass_WEB_URL) {
-            this.config.webUrl = process.env.pickleglass_WEB_URL;
+        if (process.env.mindstream_WEB_URL) {
+            this.config.webUrl = process.env.mindstream_WEB_URL;
             console.log(`[Config] Web URL from env: ${this.config.webUrl}`);
         }
         

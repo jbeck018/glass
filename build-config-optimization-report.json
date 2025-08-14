@@ -1,0 +1,112 @@
+{
+  "timestamp": "2025-08-14T22:45:29.616Z",
+  "optimizations": [
+    {
+      "type": "current_analysis",
+      "config": {
+        "electron_builder": {
+          "asar_usage": "Partial - some exclusions in asarUnpack",
+          "file_inclusion": "Broad inclusion patterns",
+          "externals": "None specified",
+          "optimization_level": "Basic"
+        },
+        "nextjs_build": {
+          "output": "Static export to out/ directory",
+          "optimization": "Default Next.js optimizations",
+          "bundle_analyzer": "Not configured",
+          "tree_shaking": "Default webpack tree shaking"
+        },
+        "package_management": {
+          "production_deps": 24,
+          "dev_deps": 7,
+          "web_deps": 11,
+          "duplicate_deps": "Potential duplicates between main and web"
+        }
+      },
+      "issues": [
+        "Broad file inclusion patterns increase bundle size",
+        "No externalization of heavy dependencies",
+        "Potential dependency duplication",
+        "ASAR could be optimized further"
+      ]
+    }
+  ],
+  "configurations": [
+    {
+      "type": "electron_builder_optimized",
+      "file": "electron-builder-optimized.yml",
+      "improvements": [
+        "Selective file inclusion patterns",
+        "Minimized ASAR exceptions",
+        "Heavy dependency externalization",
+        "Maximum compression enabled",
+        "Production-only file filtering"
+      ],
+      "expected_reduction": "30-40MB"
+    },
+    {
+      "type": "nextjs_optimized",
+      "file": "pickleglass_web/next-optimized.config.js",
+      "improvements": [
+        "Enhanced webpack optimization",
+        "Better chunk splitting",
+        "Tree shaking optimization",
+        "Disabled source maps in production",
+        "Package import optimization"
+      ],
+      "expected_reduction": "20-30% of web bundle size"
+    },
+    {
+      "type": "package_dependencies_optimized",
+      "files": [
+        "package-optimized.json",
+        "pickleglass_web/package-optimized.json"
+      ],
+      "improvements": [
+        "Proper dependency separation",
+        "Removed duplicate dependencies",
+        "Moved dev dependencies appropriately",
+        "Made heavy packages optional"
+      ],
+      "dependency_reduction": {
+        "main": 2,
+        "web": 2
+      }
+    },
+    {
+      "type": "build_scripts_optimized",
+      "files": [
+        "scripts/build-optimized.sh"
+      ],
+      "improvements": [
+        "Production-optimized build process",
+        "Automatic bundle size measurement",
+        "Target achievement validation",
+        "Clean build environment"
+      ],
+      "new_scripts": {
+        "build:optimized": "bash scripts/build-optimized.sh",
+        "build:measure": "npm run build:optimized && node scripts/performance-baseline.js",
+        "build:all:optimized": "npm run build:renderer && cd pickleglass_web && npm run build && cd .. && npm run build:optimized"
+      }
+    },
+    {
+      "type": "bundle_analysis_tools",
+      "files": [
+        "scripts/bundle-analyzer.js"
+      ],
+      "features": [
+        "Detailed bundle size breakdown",
+        "Top dependency analysis",
+        "Optimization recommendations",
+        "Progress tracking towards 40MB target"
+      ]
+    }
+  ],
+  "target_bundle_size": "40MB",
+  "expected_improvements": {
+    "bundle_size_reduction": "40-50%",
+    "build_time_improvement": "20-30%",
+    "compression_efficiency": "Maximum enabled"
+  }
+}

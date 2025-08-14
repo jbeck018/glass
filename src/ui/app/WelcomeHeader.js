@@ -188,7 +188,7 @@ export class WelcomeHeader extends LitElement {
             <div class="container">
                 <button class="close-button" @click=${this.handleClose}>×</button>
                 <div class="header-section">
-                    <div class="title">Welcome to Glass</div>
+                    <div class="title">Welcome to MindStream Glass</div>
                     <div class="subtitle">Choose how to connect your AI model</div>
                 </div>
                 <div class="option-card">
@@ -196,7 +196,7 @@ export class WelcomeHeader extends LitElement {
                     <div class="option-content">
                         <div class="option-title">Quick start with default API key</div>
                         <div class="option-description">
-                            100% free with Pickle's OpenAI key<br/>No personal data collected<br/>Sign up with Google in seconds
+                            100% free with MindStream's OpenAI key<br/>No personal data collected<br/>Sign up with Google in seconds
                         </div>
                     </div>
                     <button class="action-button" @click=${this.loginCallback}>
@@ -228,7 +228,7 @@ export class WelcomeHeader extends LitElement {
     openPrivacyPolicy() {
         console.log('🔊 openPrivacyPolicy WelcomeHeader');
         if (window.api?.common) {
-            window.api.common.openExternal('https://pickle.com/privacy-policy');
+            window.api.common.openExternal('https://mindstream.ai/privacy-policy');
         }
     }
 }

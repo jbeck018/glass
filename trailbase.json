@@ -1,0 +1,37 @@
+{
+  "server": {
+    "host": "localhost",
+    "port": 8080,
+    "dev": true
+  },
+  "database": {
+    "path": "./trailbase_data/glass.db",
+    "migrations": "./migrations/trailbase",
+    "auto_migrate": true
+  },
+  "auth": {
+    "jwt_secret": "dev-jwt-secret-change-in-production-12345",
+    "session_duration": "24h",
+    "refresh_duration": "7d",
+    "providers": {
+      "email": true,
+      "google": false,
+      "github": false
+    }
+  },
+  "cors": {
+    "allowed_origins": ["http://localhost:3000", "http://localhost:8080"],
+    "allowed_methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    "allowed_headers": ["*"]
+  },
+  "api": {
+    "rate_limit": {
+      "requests_per_minute": 1000,
+      "burst": 100
+    }
+  },
+  "logging": {
+    "level": "info",
+    "format": "json"
+  }
+}

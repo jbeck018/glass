@@ -127,7 +127,7 @@ class AuthService {
 
     async startFirebaseAuthFlow() {
         try {
-            const webUrl = process.env.pickleglass_WEB_URL || 'http://localhost:3000';
+            const webUrl = process.env.mindstream_WEB_URL || 'http://localhost:3000';
             const authUrl = `${webUrl}/login?mode=electron`;
             console.log(`[AuthService] Opening Firebase auth URL in browser: ${authUrl}`);
             await shell.openExternal(authUrl);
@@ -196,7 +196,7 @@ class AuthService {
         }
         return {
             uid: this.currentUserId, // returns 'default_user'
-            email: 'contact@pickle.com',
+            email: 'contact@mindstream.ai',
             displayName: 'Default User',
             mode: 'local',
             isLoggedIn: false,

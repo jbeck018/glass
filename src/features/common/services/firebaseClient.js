@@ -59,9 +59,9 @@ function createElectronStorePersistence(storeName = 'firebase-auth-session') {
 
 const firebaseConfig = {
     apiKey: 'AIzaSyAgtJrmsFWG1C7m9S55HyT1laICEzuUS2g',
-    authDomain: 'pickle-3651a.firebaseapp.com',
-    projectId: 'pickle-3651a',
-    storageBucket: 'pickle-3651a.firebasestorage.app',
+    authDomain: 'mindstream-3651a.firebaseapp.com',
+    projectId: 'mindstream-3651a',
+    storageBucket: 'mindstream-3651a.firebasestorage.app',
     messagingSenderId: '904706892885',
     appId: '1:904706892885:web:0e42b3dda796674ead20dc',
     measurementId: 'G-SQ0WM6S28T',
@@ -89,10 +89,10 @@ function initializeFirebase() {
         });
 
         // Initialize Firestore with the specific database ID
-        firestoreInstance = getFirestore(firebaseApp, 'pickle-glass');
+        firestoreInstance = getFirestore(firebaseApp, 'mindstream-glass');
 
         console.log('[FirebaseClient] Firebase initialized successfully with class-based electron-store persistence.');
-        console.log('[FirebaseClient] Firestore instance is targeting the "pickle-glass" database.');
+        console.log('[FirebaseClient] Firestore instance is targeting the "mindstream-glass" database.');
     } catch (error) {
         console.error('[FirebaseClient] Firebase initialization failed:', error);
     }

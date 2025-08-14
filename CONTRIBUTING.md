@@ -1,6 +1,6 @@
-# Contributing to Glass
+# Contributing to MindStream Glass
 
-Thank you for considering contributing to **Glass by Pickle**! Contributions make the open-source community vibrant, innovative, and collaborative. We appreciate every contribution you make—big or small.
+Thank you for considering contributing to **MindStream Glass**! Contributions make the open-source community vibrant, innovative, and collaborative. We appreciate every contribution you make—big or small.
 
 This document guides you through the entire contribution process, from finding an issue to getting your pull request merged.
 
@@ -14,7 +14,7 @@ To ensure a smooth and effective workflow, all contributions must go through the
 
 All work begins with an issue. This is the central place to discuss new ideas and track progress.
 
--   Browse our existing [**Issues**](https://github.com/pickle-com/glass/issues) to find something you'd like to work on. We recommend looking for issues labeled `good first issue` if you're new!
+-   Browse our existing [**Issues**](https://github.com/mindstream-ai/glass/issues) to find something you'd like to work on. We recommend looking for issues labeled `good first issue` if you're new!
 -   If you have a new idea or find a bug that hasn't been reported, please **create a new issue** using our templates.
 
 ### 2. Claim the Issue

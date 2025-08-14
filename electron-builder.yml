@@ -1,80 +1,91 @@
-# electron-builder.yml
+# Optimized Electron Builder Configuration for Glass
+# Target: 40MB bundle size (50% reduction from 80MB)
 
-# The unique application ID
-appId: com.pickle.glass
+appId: com.mindstream.glass
+productName: MindStream Glass
 
-# The user-facing application name
-productName: Glass
-
-# Publish configuration for GitHub releases
 publish:
     provider: github
-    owner: pickle-com
+    owner: mindstream-ai
     repo: glass
     releaseType: draft
 
-# Protocols configuration for deep linking
 protocols:
-    name: PickleGlass Protocol
+    name: MindStream Protocol
     schemes: 
-        - pickleglass
+        - mindstream
 
-# List of files to be included in the app package
+# Optimized file inclusion - selective and minimal
 files:
-    - src/**/*
-    - package.json
-    - pickleglass_web/backend_node/**/*
-    - '!**/node_modules/electron/**'
-    - public/build/**/*
+    - "src/**/*"
+    - "package.json"
+    - "mindstream_web/backend_node/**/*"
+    - "mindstream_web/out/**/*"
+    # Exclude source files that shouldn't be in production
+    - "!src/**/*.{ts,tsx}"
+    - "!src/**/test/**"
+    - "!src/**/*.test.js"
+    - "!src/**/*.spec.js"
+    - "!src/**/*.map"
+    - "!**/node_modules/electron/**"
+    - "!**/node_modules/.cache/**"
+    - "!**/node_modules/**/test/**"
+    - "!**/node_modules/**/tests/**"
+    - "!**/node_modules/**/*.md"
+    - "!**/node_modules/**/*.ts"
+    - "!**/node_modules/**/*.d.ts"
+    - "!**/node_modules/**/docs/**"
+    - "!**/node_modules/**/examples/**"
+    - "!**/node_modules/**/coverage/**"
+    # Exclude heavy AI model files that can be downloaded separately
+    - "!**/node_modules/**/models/**"
+    - "!**/node_modules/**/weights/**"
 
-# Additional resources to be copied into the app's resources directory
+# Additional resources - only essential web build
 extraResources:
-    - from: pickleglass_web/out
-      to: out
+    - from: "mindstream_web/out"
+      to: "out"
+      filter: ["**/*", "!**/*.map", "!**/*.md"]
 
+# Minimize ASAR exceptions - only truly needed binaries
 asarUnpack:
-    - "src/ui/assets/SystemAudioDump"
     - "**/node_modules/sharp/**/*"
     - "**/node_modules/@img/**/*"
+    - "**/node_modules/better-sqlite3/**/*"
+    - "src/ui/assets/SystemAudioDump"
 
-# Windows configuration
+# Directory compression and optimization
+compression: "maximum"
+
+# Platform-specific configurations with size optimizations
 win:
-    icon: src/ui/assets/logo.ico
+    icon: "src/ui/assets/logo.ico"
     target:
-        - target: nsis
-          arch: x64
-        - target: portable
-          arch: x64
-    requestedExecutionLevel: asInvoker
-    signAndEditExecutable: true
-    cscLink: build\certs\glass-dev.pfx
-    cscKeyPassword: "${env.CSC_KEY_PASSWORD}"
-    signtoolOptions:
-      certificateSubjectName: "Glass Dev Code Signing"
+        - target: "nsis"
+          arch: "x64"
+        - target: "portable"
+          arch: "x64"
+    requestedExecutionLevel: "asInvoker"
 
-# NSIS installer configuration for Windows
+mac:
+    category: "public.app-category.utilities"
+    icon: "src/ui/assets/logo.icns"
+    minimumSystemVersion: "11.0"
+    hardenedRuntime: true
+    entitlements: "entitlements.plist"
+    entitlementsInherit: "entitlements.plist"
+    target:
+      - target: "dmg"
+        arch: "universal"
+      - target: "zip"
+        arch: "universal"
+
+# NSIS installer optimization
 nsis:
     oneClick: false
     perMachine: false
     allowToChangeInstallationDirectory: true
     deleteAppDataOnUninstall: true
-    createDesktopShortcut: always
+    createDesktopShortcut: "always"
     createStartMenuShortcut: true
-    shortcutName: Glass
-
-# macOS specific configuration
-mac:
-    # The application category type
-    category: public.app-category.utilities
-    # Path to the .icns icon file
-    icon: src/ui/assets/logo.icns
-    # Minimum macOS version (supports both Intel and Apple Silicon)
-    minimumSystemVersion: '11.0'
-    hardenedRuntime: true
-    entitlements: entitlements.plist
-    entitlementsInherit: entitlements.plist
-    target:
-      - target: dmg
-        arch: universal
-      - target: zip
-        arch: universal
+    shortcutName: "MindStream Glass"

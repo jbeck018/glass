@@ -1,0 +1,71 @@
+{
+  "timestamp": "2025-08-14T22:50:23.802Z",
+  "measurements": {
+    "bundleSize": {
+      "nodeModules": 0,
+      "webNodeModules": 0,
+      "nextJsBuild": 0,
+      "totalDependencies": 0,
+      "target": "40MB"
+    },
+    "startupTime": {
+      "current": "TBD - requires Electron execution",
+      "target": "500ms"
+    },
+    "dependencies": {
+      "main": [
+        "@anthropic-ai/sdk",
+        "@deepgram/sdk",
+        "@google/genai",
+        "@google/generative-ai",
+        "axios",
+        "better-sqlite3",
+        "cors",
+        "dotenv",
+        "electron-squirrel-startup",
+        "electron-store",
+        "electron-updater",
+        "express",
+        "firebase",
+        "firebase-admin",
+        "jsonwebtoken",
+        "keytar",
+        "node-fetch",
+        "openai",
+        "portkey-ai",
+        "react-hot-toast",
+        "sharp",
+        "validator",
+        "wait-on",
+        "ws"
+      ],
+      "web": [
+        "@headlessui/react",
+        "autoprefixer",
+        "axios",
+        "firebase",
+        "lucide-react",
+        "next",
+        "postcss",
+        "react",
+        "react-dom",
+        "react-hot-toast",
+        "tailwindcss"
+      ],
+      "heavy": [
+        "firebase",
+        "firebase-admin",
+        "@anthropic-ai/sdk",
+        "@google/generative-ai",
+        "openai",
+        "sharp"
+      ],
+      "optimization_candidates": [
+        "firebase (web and admin versions)",
+        "AI SDKs (multiple providers)",
+        "sharp (image processing)",
+        "electron dev dependencies in production"
+      ]
+    }
+  }
+}

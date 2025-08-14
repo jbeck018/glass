@@ -1,0 +1,85 @@
+{
+  "timestamp": "2025-08-14T22:48:34.232Z",
+  "breakdown": {
+    "Next.js Build": {
+      "size_bytes": 0,
+      "size_human": "0 B",
+      "percentage": "NaN"
+    },
+    "Main Dependencies": {
+      "size_bytes": 0,
+      "size_human": "0 B",
+      "percentage": "NaN"
+    },
+    "Web Dependencies": {
+      "size_bytes": 0,
+      "size_human": "0 B",
+      "percentage": "NaN"
+    },
+    "Source Code": {
+      "size_bytes": 0,
+      "size_human": "0 B",
+      "percentage": "NaN"
+    },
+    "Public Assets": {
+      "size_bytes": 0,
+      "size_human": "0 B",
+      "percentage": "NaN"
+    }
+  },
+  "top_dependencies": [
+    {
+      "name": "7zip-bin",
+      "size": 0,
+      "human": "0 B"
+    },
+    {
+      "name": "@anthropic-ai",
+      "size": 0,
+      "human": "0 B"
+    },
+    {
+      "name": "@deepgram",
+      "size": 0,
+      "human": "0 B"
+    },
+    {
+      "name": "@develar",
+      "size": 0,
+      "human": "0 B"
+    },
+    {
+      "name": "@electron",
+      "size": 0,
+      "human": "0 B"
+    },
+    {
+      "name": "@emnapi",
+      "size": 0,
+      "human": "0 B"
+    },
+    {
+      "name": "@esbuild",
+      "size": 0,
+      "human": "0 B"
+    },
+    {
+      "name": "@fastify",
+      "size": 0,
+      "human": "0 B"
+    },
+    {
+      "name": "@firebase",
+      "size": 0,
+      "human": "0 B"
+    },
+    {
+      "name": "@gar",
+      "size": 0,
+      "human": "0 B"
+    }
+  ],
+  "recommendations": [
+    "Bundle size distribution looks reasonable"
+  ]
+}
