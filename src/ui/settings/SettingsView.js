@@ -371,6 +371,199 @@ export class SettingsView extends LitElement {
             display: none;
         }
 
+        /* Custom Provider Styles */
+        .custom-providers-section {
+            padding: 8px 0;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .custom-provider-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .custom-provider-title {
+            font-size: 11px;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        .add-provider-button {
+            background: rgba(0, 122, 255, 0.2);
+            border: 1px solid rgba(0, 122, 255, 0.6);
+            color: rgba(0, 122, 255, 0.9);
+            font-size: 10px;
+            padding: 4px 8px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .add-provider-button:hover {
+            background: rgba(0, 122, 255, 0.3);
+            color: white;
+        }
+
+        .custom-provider-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .custom-provider-item {
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 6px;
+            padding: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .custom-provider-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .custom-provider-name {
+            font-size: 11px;
+            font-weight: 500;
+            color: white;
+            margin-bottom: 2px;
+        }
+
+        .custom-provider-url {
+            font-size: 9px;
+            color: rgba(255, 255, 255, 0.6);
+            font-family: monospace;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .custom-provider-actions {
+            display: flex;
+            gap: 4px;
+            margin-left: 8px;
+        }
+
+        .provider-action-button {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 9px;
+            padding: 2px 6px;
+            border-radius: 3px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .provider-action-button:hover {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+        }
+
+        .provider-action-button.danger {
+            border-color: rgba(255, 100, 100, 0.6);
+            color: rgba(255, 100, 100, 0.8);
+        }
+
+        .provider-action-button.danger:hover {
+            background: rgba(255, 100, 100, 0.2);
+            color: rgba(255, 100, 100, 1);
+        }
+
+        .custom-provider-form {
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 6px;
+            padding: 12px;
+            margin-top: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .form-group label {
+            font-size: 10px;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        .form-group input {
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            border-radius: 4px;
+            padding: 6px 8px;
+            font-size: 11px;
+            box-sizing: border-box;
+            width: 100%;
+        }
+
+        .form-group input:focus {
+            outline: none;
+            border-color: rgba(0, 122, 255, 0.6);
+            box-shadow: 0 0 0 1px rgba(0, 122, 255, 0.3);
+        }
+
+        .form-group input::placeholder {
+            color: rgba(255, 255, 255, 0.4);
+        }
+
+        .form-actions {
+            display: flex;
+            gap: 6px;
+            margin-top: 4px;
+        }
+
+        .form-actions button {
+            flex: 1;
+            padding: 6px 12px;
+            border-radius: 4px;
+            font-size: 10px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .form-actions .primary {
+            background: rgba(0, 122, 255, 0.8);
+            border: 1px solid rgba(0, 122, 255, 1);
+            color: white;
+        }
+
+        .form-actions .primary:hover {
+            background: rgba(0, 122, 255, 1);
+        }
+
+        .form-actions .secondary {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        .form-actions .secondary:hover {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+        }
+
+        .no-custom-providers {
+            text-align: center;
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 10px;
+            padding: 12px;
+            border: 1px dashed rgba(255, 255, 255, 0.2);
+            border-radius: 6px;
+        }
+
         .api-key-section, .model-selection-section {
             padding: 8px 0;
             border-top: 1px solid rgba(255, 255, 255, 0.1);
@@ -492,6 +685,9 @@ export class SettingsView extends LitElement {
         availableSttModels: { type: Array, state: true },
         selectedLlm: { type: String, state: true },
         selectedStt: { type: String, state: true },
+        customProviders: { type: Object, state: true },
+        showCustomProviderForm: { type: Boolean, state: true },
+        editingCustomProvider: { type: String, state: true },
         isLlmListVisible: { type: Boolean },
         isSttListVisible: { type: Boolean },
         presets: { type: Array, state: true },
@@ -518,6 +714,9 @@ export class SettingsView extends LitElement {
         this.isLoading = true;
         this.isContentProtectionOn = true;
         this.saving = false;
+        this.customProviders = {};
+        this.showCustomProviderForm = false;
+        this.editingCustomProvider = null;
         this.availableLlmModels = [];
         this.availableSttModels = [];
         this.selectedLlm = null;
@@ -613,12 +812,13 @@ export class SettingsView extends LitElement {
         this.isLoading = true;
         try {
             // Load essential data first
-            const [userState, modelSettings, presets, contentProtection, shortcuts] = await Promise.all([
+            const [userState, modelSettings, presets, contentProtection, shortcuts, customProviders] = await Promise.all([
                 window.api.settingsView.getCurrentUser(),
                 window.api.settingsView.getModelSettings(), // Facade call
                 window.api.settingsView.getPresets(),
                 window.api.settingsView.getContentProtectionStatus(),
-                window.api.settingsView.getCurrentShortcuts()
+                window.api.settingsView.getCurrentShortcuts(),
+                window.api.settingsView.getCustomProviders()
             ]);
             
             if (userState && userState.isLoggedIn) this.firebaseUser = userState;
@@ -636,6 +836,11 @@ export class SettingsView extends LitElement {
             this.presets = presets || [];
             this.isContentProtectionOn = contentProtection;
             this.shortcuts = shortcuts || {};
+            
+            // Process custom providers
+            if (customProviders && customProviders.success) {
+                this.customProviders = customProviders.providers || {};
+            }
             if (this.presets.length > 0) {
                 const firstUserPreset = this.presets.find(p => p.is_default === 0);
                 if (firstUserPreset) this.selectedPreset = firstUserPreset;
@@ -1176,6 +1381,173 @@ export class SettingsView extends LitElement {
         }
     }
 
+    // Custom Provider Management Methods
+    toggleCustomProviderForm() {
+        this.showCustomProviderForm = !this.showCustomProviderForm;
+        this.editingCustomProvider = null;
+        
+        // Clear form when opening
+        if (this.showCustomProviderForm) {
+            const form = this.shadowRoot.querySelector('#custom-provider-form');
+            if (form) form.reset();
+        }
+    }
+
+    editCustomProvider(id) {
+        this.editingCustomProvider = id;
+        this.showCustomProviderForm = true;
+        
+        // Populate form with existing data
+        setTimeout(() => {
+            const provider = this.customProviders[id];
+            if (provider) {
+                const form = this.shadowRoot.querySelector('#custom-provider-form');
+                if (form) {
+                    form.querySelector('#provider-id').value = provider.id;
+                    form.querySelector('#provider-name').value = provider.name;
+                    form.querySelector('#provider-url').value = provider.baseUrl;
+                    form.querySelector('#provider-key').value = provider.apiKey;
+                    form.querySelector('#provider-id').disabled = true; // Don't allow ID changes when editing
+                }
+            }
+        }, 50);
+    }
+
+    async saveCustomProvider() {
+        const form = this.shadowRoot.querySelector('#custom-provider-form');
+        if (!form) return;
+
+        const formData = new FormData(form);
+        const config = {
+            id: formData.get('id').trim(),
+            name: formData.get('name').trim(),
+            baseUrl: formData.get('baseUrl').trim(),
+            apiKey: formData.get('apiKey').trim()
+        };
+
+        // Basic validation
+        if (!config.id || !config.name || !config.baseUrl || !config.apiKey) {
+            alert('All fields are required');
+            return;
+        }
+
+        // Validate ID format
+        if (!/^[a-zA-Z0-9_-]+$/.test(config.id)) {
+            alert('Provider ID must contain only alphanumeric characters, hyphens, and underscores');
+            return;
+        }
+
+        try {
+            this.saving = true;
+            
+            let result;
+            if (this.editingCustomProvider) {
+                result = await window.api.settingsView.updateCustomProvider(config);
+            } else {
+                result = await window.api.settingsView.saveCustomProvider(config);
+            }
+
+            if (result.success) {
+                // Refresh custom providers
+                const providersResult = await window.api.settingsView.getCustomProviders();
+                if (providersResult.success) {
+                    this.customProviders = providersResult.providers;
+                }
+                
+                // Refresh model settings to include new provider models
+                const modelSettings = await window.api.settingsView.getModelSettings();
+                if (modelSettings.success) {
+                    const { config: providerConfig, availableLlm, availableStt } = modelSettings.data;
+                    this.providerConfig = providerConfig;
+                    this.availableLlmModels = availableLlm;
+                    this.availableSttModels = availableStt;
+                }
+
+                // Close form
+                this.showCustomProviderForm = false;
+                this.editingCustomProvider = null;
+                
+                // Show success message if models were detected
+                if (result.detectedModels && result.detectedModels.length > 0) {
+                    alert(`Provider saved successfully! Detected ${result.detectedModels.length} models.`);
+                }
+            } else {
+                alert(`Failed to save provider: ${result.error}`);
+            }
+        } catch (error) {
+            console.error('Error saving custom provider:', error);
+            alert('An error occurred while saving the provider');
+        } finally {
+            this.saving = false;
+        }
+    }
+
+    async deleteCustomProvider(id) {
+        if (!confirm(`Are you sure you want to delete the custom provider "${this.customProviders[id]?.name}"?`)) {
+            return;
+        }
+
+        try {
+            this.saving = true;
+            const result = await window.api.settingsView.deleteCustomProvider(id);
+            
+            if (result.success) {
+                // Refresh custom providers
+                const providersResult = await window.api.settingsView.getCustomProviders();
+                if (providersResult.success) {
+                    this.customProviders = providersResult.providers;
+                }
+                
+                // Refresh model settings to remove provider models
+                const modelSettings = await window.api.settingsView.getModelSettings();
+                if (modelSettings.success) {
+                    const { config: providerConfig, availableLlm, availableStt } = modelSettings.data;
+                    this.providerConfig = providerConfig;
+                    this.availableLlmModels = availableLlm;
+                    this.availableSttModels = availableStt;
+                }
+            } else {
+                alert(`Failed to delete provider: ${result.error}`);
+            }
+        } catch (error) {
+            console.error('Error deleting custom provider:', error);
+            alert('An error occurred while deleting the provider');
+        } finally {
+            this.saving = false;
+        }
+    }
+
+    async validateCustomProvider() {
+        const form = this.shadowRoot.querySelector('#custom-provider-form');
+        if (!form) return;
+
+        const formData = new FormData(form);
+        const baseUrl = formData.get('baseUrl').trim();
+        const apiKey = formData.get('apiKey').trim();
+
+        if (!baseUrl || !apiKey) {
+            alert('Base URL and API Key are required for validation');
+            return;
+        }
+
+        try {
+            this.saving = true;
+            const result = await window.api.settingsView.validateCustomProvider(baseUrl, apiKey);
+            
+            if (result.success) {
+                const modelsInfo = result.models ? ` (${result.models.length} models detected)` : '';
+                alert(`Provider validated successfully!${modelsInfo}`);
+            } else {
+                alert(`Validation failed: ${result.error}`);
+            }
+        } catch (error) {
+            console.error('Error validating custom provider:', error);
+            alert('An error occurred during validation');
+        } finally {
+            this.saving = false;
+        }
+    }
+
     //////// after_modelStateService ////////
     render() {
         if (this.isLoading) {
@@ -1272,6 +1644,73 @@ export class SettingsView extends LitElement {
             return model ? model.name : id;
         }
 
+        const customProvidersHTML = html`
+            <div class="custom-providers-section">
+                <div class="custom-provider-header">
+                    <span class="custom-provider-title">Custom AI Providers</span>
+                    <button class="add-provider-button" @click=${this.toggleCustomProviderForm} ?disabled=${this.saving}>
+                        ${this.showCustomProviderForm ? 'Cancel' : '+ Add Custom'}
+                    </button>
+                </div>
+                
+                ${this.showCustomProviderForm ? html`
+                    <form class="custom-provider-form" id="custom-provider-form" @submit=${(e) => e.preventDefault()}>
+                        <div class="form-group">
+                            <label for="provider-id">Provider ID</label>
+                            <input type="text" id="provider-id" name="id" placeholder="my-custom-provider" required 
+                                   ?disabled=${this.editingCustomProvider} />
+                        </div>
+                        <div class="form-group">
+                            <label for="provider-name">Display Name</label>
+                            <input type="text" id="provider-name" name="name" placeholder="My Custom Provider" required />
+                        </div>
+                        <div class="form-group">
+                            <label for="provider-url">Base URL</label>
+                            <input type="url" id="provider-url" name="baseUrl" placeholder="https://api.example.com" required />
+                        </div>
+                        <div class="form-group">
+                            <label for="provider-key">API Key</label>
+                            <input type="password" id="provider-key" name="apiKey" placeholder="Enter API key" required />
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="secondary" @click=${this.validateCustomProvider} ?disabled=${this.saving}>
+                                Test Connection
+                            </button>
+                            <button type="button" class="primary" @click=${this.saveCustomProvider} ?disabled=${this.saving}>
+                                ${this.editingCustomProvider ? 'Update' : 'Save'} Provider
+                            </button>
+                        </div>
+                    </form>
+                ` : ''}
+                
+                ${Object.keys(this.customProviders).length > 0 ? html`
+                    <div class="custom-provider-list">
+                        ${Object.entries(this.customProviders).map(([id, provider]) => html`
+                            <div class="custom-provider-item">
+                                <div class="custom-provider-info">
+                                    <div class="custom-provider-name">${provider.name}</div>
+                                    <div class="custom-provider-url">${provider.baseUrl}</div>
+                                </div>
+                                <div class="custom-provider-actions">
+                                    <button class="provider-action-button" @click=${() => this.editCustomProvider(id)} ?disabled=${this.saving}>
+                                        Edit
+                                    </button>
+                                    <button class="provider-action-button danger" @click=${() => this.deleteCustomProvider(id)} ?disabled=${this.saving}>
+                                        Delete
+                                    </button>
+                                </div>
+                            </div>
+                        `)}
+                    </div>
+                ` : html`
+                    <div class="no-custom-providers">
+                        No custom providers configured.<br>
+                        Click "Add Custom" to add your first provider.
+                    </div>
+                `}
+            </div>
+        `;
+
         const modelSelectionHTML = html`
             <div class="model-selection-section">
                 <div class="model-select-group">
@@ -1367,6 +1806,7 @@ export class SettingsView extends LitElement {
                 </div>
 
                 ${apiKeyManagementHTML}
+                ${customProvidersHTML}
                 ${modelSelectionHTML}
 
                 <div class="buttons-section" style="border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 6px; margin-top: 6px;">

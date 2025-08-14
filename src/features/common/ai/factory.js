@@ -95,14 +95,132 @@ const PROVIDERS = {
   },
 };
 
+/**
+ * Storage for dynamically registered custom providers
+ * @type {Object.<string, Provider>}
+ */
+const CUSTOM_PROVIDERS = {};
+
 function sanitizeModelId(model) {
   return (typeof model === 'string') ? model.replace(/-glass$/, '') : model;
+}
+
+/**
+ * Get all providers (built-in + custom)
+ * @returns {Object.<string, Provider>}
+ */
+function getAllProviders() {
+  return { ...PROVIDERS, ...CUSTOM_PROVIDERS };
+}
+
+/**
+ * Register a custom provider
+ * @param {string} id - Unique provider ID
+ * @param {string} name - Display name
+ * @param {string} baseUrl - Provider base URL
+ * @param {string} apiKey - API key
+ * @param {ModelOption[]} llmModels - Available LLM models
+ * @param {ModelOption[]} sttModels - Available STT models
+ * @param {object} [config={}] - Additional configuration
+ * @returns {boolean} Success status
+ */
+function registerCustomProvider(id, name, baseUrl, apiKey, llmModels = [], sttModels = [], config = {}) {
+  try {
+    if (!id || !name || !baseUrl || !apiKey) {
+      throw new Error('Missing required parameters: id, name, baseUrl, apiKey');
+    }
+
+    // Validate ID format (alphanumeric + hyphens/underscores)
+    if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+      throw new Error('Provider ID must contain only alphanumeric characters, hyphens, and underscores');
+    }
+
+    // Check for conflicts with built-in providers
+    if (PROVIDERS[id]) {
+      throw new Error(`Provider ID '${id}' conflicts with built-in provider`);
+    }
+
+    CUSTOM_PROVIDERS[id] = {
+      name,
+      baseUrl,
+      apiKey,
+      config,
+      isCustom: true,
+      handler: () => {
+        const provider = require("./providers/custom");
+        return {
+          ...provider,
+          // Inject configuration for this specific custom provider
+          createLLM: (opts) => provider.createLLM({ ...opts, baseUrl, apiKey, ...config }),
+          createSTT: (opts) => provider.createSTT({ ...opts, baseUrl, apiKey, ...config }),
+          createStreamingLLM: (opts) => provider.createStreamingLLM({ ...opts, baseUrl, apiKey, ...config }),
+        };
+      },
+      llmModels,
+      sttModels,
+    };
+
+    console.log(`[AIFactory] Registered custom provider: ${id} (${name})`);
+    return true;
+  } catch (error) {
+    console.error(`[AIFactory] Failed to register custom provider '${id}':`, error.message);
+    return false;
+  }
+}
+
+/**
+ * Unregister a custom provider
+ * @param {string} id - Provider ID to remove
+ * @returns {boolean} Success status
+ */
+function unregisterCustomProvider(id) {
+  if (CUSTOM_PROVIDERS[id]) {
+    delete CUSTOM_PROVIDERS[id];
+    console.log(`[AIFactory] Unregistered custom provider: ${id}`);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Get custom providers only
+ * @returns {Object.<string, Provider>}
+ */
+function getCustomProviders() {
+  return { ...CUSTOM_PROVIDERS };
+}
+
+/**
+ * Update models for a custom provider
+ * @param {string} id - Provider ID
+ * @param {ModelOption[]} llmModels - LLM models
+ * @param {ModelOption[]} sttModels - STT models
+ * @returns {boolean} Success status
+ */
+function updateCustomProviderModels(id, llmModels = [], sttModels = []) {
+  if (CUSTOM_PROVIDERS[id]) {
+    CUSTOM_PROVIDERS[id].llmModels = llmModels;
+    CUSTOM_PROVIDERS[id].sttModels = sttModels;
+    console.log(`[AIFactory] Updated models for custom provider: ${id}`);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Check if a provider is custom
+ * @param {string} id - Provider ID
+ * @returns {boolean}
+ */
+function isCustomProvider(id) {
+  return !!CUSTOM_PROVIDERS[id];
 }
 
 function createSTT(provider, opts) {
   if (provider === 'openai-glass') provider = 'openai';
   
-  const handler = PROVIDERS[provider]?.handler();
+  const allProviders = getAllProviders();
+  const handler = allProviders[provider]?.handler();
   if (!handler?.createSTT) {
       throw new Error(`STT not supported for provider: ${provider}`);
   }
@@ -115,7 +233,8 @@ function createSTT(provider, opts) {
 function createLLM(provider, opts) {
   if (provider === 'openai-glass') provider = 'openai';
 
-  const handler = PROVIDERS[provider]?.handler();
+  const allProviders = getAllProviders();
+  const handler = allProviders[provider]?.handler();
   if (!handler?.createLLM) {
       throw new Error(`LLM not supported for provider: ${provider}`);
   }
@@ -128,7 +247,8 @@ function createLLM(provider, opts) {
 function createStreamingLLM(provider, opts) {
   if (provider === 'openai-glass') provider = 'openai';
   
-  const handler = PROVIDERS[provider]?.handler();
+  const allProviders = getAllProviders();
+  const handler = allProviders[provider]?.handler();
   if (!handler?.createStreamingLLM) {
       throw new Error(`Streaming LLM not supported for provider: ${provider}`);
   }
@@ -139,13 +259,20 @@ function createStreamingLLM(provider, opts) {
 }
 
 function getProviderClass(providerId) {
-    const providerConfig = PROVIDERS[providerId];
+    const allProviders = getAllProviders();
+    const providerConfig = allProviders[providerId];
     if (!providerConfig) return null;
     
     // Handle special cases for glass providers
     let actualProviderId = providerId;
     if (providerId === 'openai-glass') {
         actualProviderId = 'openai';
+    }
+    
+    // For custom providers, return the CustomProvider class
+    if (providerConfig.isCustom) {
+        const module = require("./providers/custom");
+        return module.CustomProvider;
     }
     
     // The handler function returns the module, from which we get the class.
@@ -168,7 +295,8 @@ function getProviderClass(providerId) {
 function getAvailableProviders() {
   const stt = [];
   const llm = [];
-  for (const [id, provider] of Object.entries(PROVIDERS)) {
+  const allProviders = getAllProviders();
+  for (const [id, provider] of Object.entries(allProviders)) {
       if (provider.sttModels.length > 0) stt.push(id);
       if (provider.llmModels.length > 0) llm.push(id);
   }
@@ -182,4 +310,11 @@ module.exports = {
   createStreamingLLM,
   getProviderClass,
   getAvailableProviders,
+  // Custom provider management
+  getAllProviders,
+  registerCustomProvider,
+  unregisterCustomProvider,
+  getCustomProviders,
+  updateCustomProviderModels,
+  isCustomProvider,
 };
