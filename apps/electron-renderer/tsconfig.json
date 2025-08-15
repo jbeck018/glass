@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "declaration": false,
+    "sourceMap": true,
+    "allowJs": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": false,
+    
+    // React JSX support
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    
+    // Browser/renderer specific
+    "types": ["node", "electron-renderer", "react", "react-dom"],
+    
+    // Path mapping for packages
+    "baseUrl": ".",
+    "paths": {
+      "@mindstream/types": ["../../packages/types/src/index"],
+      "@mindstream/types/*": ["../../packages/types/src/*"],
+      "@mindstream/validation": ["../../packages/validation/src/index"],
+      "@mindstream/validation/*": ["../../packages/validation/src/*"],
+      "@mindstream/ipc": ["../../packages/ipc/src/index"],
+      "@mindstream/ipc/*": ["../../packages/ipc/src/*"],
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": [
+    "src/**/*",
+    "../../src/ui/**/*",
+    "../../src/preload.js",
+    "../../public/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "../../src/index.js",
+    "../../src/bridge/**/*",
+    "../../src/features/**/repositories/**/*",
+    "../../src/features/**/services/**/*"
+  ],
+  "references": [
+    {
+      "path": "../../packages/types"
+    },
+    {
+      "path": "../../packages/validation"
+    },
+    {
+      "path": "../../packages/ipc"
+    }
+  ]
+}

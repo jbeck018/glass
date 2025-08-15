@@ -1,0 +1,61 @@
+{
+  "name": "@mindstream/ipc",
+  "version": "0.2.4",
+  "description": "Type-safe IPC communication wrapper for MindStream Glass Electron app",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./main": {
+      "types": "./dist/main.d.ts",
+      "import": "./dist/main.js"
+    },
+    "./renderer": {
+      "types": "./dist/renderer.d.ts",
+      "import": "./dist/renderer.js"
+    }
+  },
+  "files": [
+    "dist/**/*"
+  ],
+  "scripts": {
+    "build": "tsc --build",
+    "dev": "tsc --build --watch",
+    "clean": "rm -rf dist",
+    "type-check": "tsc --noEmit",
+    "lint": "eslint src/**/*.ts",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@mindstream/types": "workspace:*",
+    "@mindstream/validation": "workspace:*"
+  },
+  "peerDependencies": {
+    "electron": ">=30.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.3"
+  },
+  "keywords": [
+    "ipc",
+    "electron",
+    "typescript",
+    "mindstream",
+    "type-safe"
+  ],
+  "author": {
+    "name": "MindStream Team"
+  },
+  "license": "GPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mindstream-team/glass.git",
+    "directory": "packages/ipc"
+  }
+}

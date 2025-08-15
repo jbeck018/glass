@@ -1,0 +1,75 @@
+{
+  "name": "@mindstream/electron-main",
+  "version": "0.2.4",
+  "description": "MindStream Glass Electron Main Process",
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc --build",
+    "dev": "tsc --build --watch",
+    "start": "electron ./dist/index.js",
+    "start:dev": "concurrently \"npm run dev\" \"wait-on ./dist/index.js && electron ./dist/index.js\"",
+    "clean": "rm -rf dist",
+    "type-check": "tsc --noEmit",
+    "lint": "eslint src/**/*.ts",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@mindstream/types": "workspace:*",
+    "@mindstream/validation": "workspace:*",
+    "@mindstream/ipc": "workspace:*",
+    "@mindstream/database": "workspace:*",
+    "@anthropic-ai/sdk": "^0.56.0",
+    "@deepgram/sdk": "^4.9.1",
+    "@google/genai": "^1.8.0",
+    "@google/generative-ai": "^0.24.1",
+    "axios": "^1.10.0",
+    "better-sqlite3": "^9.6.0",
+    "cors": "^2.8.5",
+    "dotenv": "^17.0.0",
+    "electron-squirrel-startup": "^1.0.1",
+    "electron-store": "^8.2.0",
+    "electron-updater": "^6.6.2",
+    "express": "^4.18.2",
+    "firebase": "^11.10.0",
+    "firebase-admin": "^13.4.0",
+    "jsonwebtoken": "^9.0.2",
+    "keytar": "^7.9.0",
+    "node-fetch": "^2.7.0",
+    "openai": "^4.70.0",
+    "portkey-ai": "^1.10.1",
+    "sharp": "^0.34.2",
+    "validator": "^13.11.0",
+    "wait-on": "^8.0.3",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.8",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/jsonwebtoken": "^9.0.5",
+    "@types/node": "^20.10.0",
+    "@types/node-fetch": "^2.6.9",
+    "@types/validator": "^13.11.7",
+    "@types/ws": "^8.5.10",
+    "concurrently": "^8.2.2",
+    "electron": "^30.5.1",
+    "typescript": "^5.3.3",
+    "wait-on": "^8.0.3"
+  },
+  "keywords": [
+    "electron",
+    "main",
+    "mindstream",
+    "typescript"
+  ],
+  "author": {
+    "name": "MindStream Team"
+  },
+  "license": "GPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mindstream-team/glass.git",
+    "directory": "apps/electron-main"
+  }
+}

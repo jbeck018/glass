@@ -5,116 +5,139 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Development Commands
 
 ### Setup and Build
-- `npm run setup` - Full setup including web dependencies and build
-- `npm run build` - Complete production build (renderer + web)
-- `npm run build:renderer` - Build Electron renderer process only
+- `npm run setup` - Full setup including dependencies, TrailBase, and initial build
+- `npm run build:all` - Complete production build (renderer + web dashboard)
+- `npm run build:renderer` - Build Electron renderer process only (esbuild)
 - `npm run build:web` - Build Next.js web dashboard only
-- `npm run build:all` - Build both renderer and web
+- `npm run lint` - Run ESLint across the codebase (always run before commits)
 
 ### Development
-- `npm start` - Start the Electron app (builds renderer first)
+- `npm start` - Start Electron app (builds renderer first)
 - `npm run watch:renderer` - Watch mode for renderer builds
-- `cd pickleglass_web && npm run dev` - Start Next.js development server
-
-### Code Quality
-- `npm run lint` - Run ESLint across the codebase
-- Always run lint before committing changes
+- `cd mindstream_web && npm run dev` - Start Next.js development server on port 3000
+- `npm run trailbase:start` - Start TrailBase backend server (port 8080)
 
 ### Testing
-- No unified test command exists - check individual package.json files for testing scripts
-- Tests should be run in both root and pickleglass_web directories
+- `npm test` - Run all Jest tests
+- `npm run test:unit` - Unit tests only
+- `npm run test:integration` - Integration tests only
+- `npm run test:e2e` - End-to-end tests
+- `npm run test:team` - Team collaboration feature tests
+- `npm run test:watch` - Jest watch mode for development
 
 ## Architecture Overview
 
-Glass is an Electron-based desktop application with a Next.js web dashboard for account management. The architecture follows strict separation of concerns with centralized data logic.
+MindStream Glass is an Electron desktop app with a Next.js web dashboard, powered by TrailBase for high-performance data operations.
 
 ### Core Principles
-1. **Centralized Data Logic**: All database operations happen in the Electron main process
-2. **Feature-Based Modularity**: Code organized by feature in `src/features/`
-3. **Dual-Database Repositories**: Every repository has SQLite and Firebase implementations
-4. **AI Provider Abstraction**: New AI providers added via factory pattern
-5. **Encryption by Default**: All sensitive data encrypted before Firebase storage
+1. **Service-Repository Pattern**: Views → Services → Repositories → Database
+2. **Dual Database Support**: Every repository has SQLite (local) and Firebase (cloud) implementations
+3. **Feature-Based Organization**: Code organized in `src/features/` by feature domain
+4. **Centralized IPC**: All database operations happen in Electron main process
+5. **TrailBase Integration**: Ultra-fast SQLite operations with automatic replication
 
 ### Directory Structure
 
-#### Electron App (`src/`)
-- `src/index.js` - Main process entry point with app lifecycle management
-- `src/features/` - Feature-based modules (ask, listen, settings, shortcuts)
-- `src/ui/` - Renderer process UI components and views
-- `src/window/` - Window management and layout
-- `src/bridge/` - IPC communication bridges
-- `src/features/common/` - Shared services and repositories
+```
+src/
+├── index.js                  # Main process entry point
+├── features/                 # Feature modules
+│   ├── ask/                 # AI chat functionality
+│   ├── listen/               # Audio transcription & STT
+│   ├── settings/            # User preferences
+│   ├── shortcuts/           # Keyboard shortcuts
+│   ├── team/                # Team collaboration
+│   └── common/              # Shared services & repositories
+│       ├── ai/providers/    # AI provider implementations
+│       ├── config/schema.js # Database schema definitions
+│       ├── repositories/    # Data access layer
+│       └── services/        # Business logic
+├── ui/                      # Renderer process UI
+├── window/                  # Window management
+└── bridge/                  # IPC communication bridges
 
-#### Web Dashboard (`pickleglass_web/`)
-- `app/` - Next.js app router pages
-- `backend_node/` - Express.js API server
-- `components/` - React components
-- `utils/` - Utility functions for auth, API, Firebase
+mindstream_web/              # Next.js web dashboard
+├── app/                     # App router pages
+├── backend_node/           # Express.js API server
+├── components/             # React components
+└── utils/                  # Auth, API, Firebase utilities
+```
 
-### Data Flow Architecture
+### Data Flow
 
-**Service-Repository Pattern:**
-- Views (UI) → Services (business logic) → Repositories (data access)
-- Services are feature-specific or common (in `src/features/common/services/`)
-- Repositories use factory pattern to switch between SQLite and Firebase
+1. **Repository Factory Pattern**:
+   - Services call repository methods
+   - `repositories/index.js` determines SQLite vs Firebase based on auth state
+   - User ID automatically injected into all database operations
 
-**Repository Factory Pattern:**
-1. Service calls high-level repository function
-2. Repository index.js determines SQLite vs Firebase based on auth state
-3. User ID automatically injected into database calls
-4. Selected repository executes operation
+2. **Web Dashboard IPC Flow**:
+   ```
+   Next.js → Express Backend → IPC → Electron Main → Repository → Database
+   ```
 
-**Web Dashboard IPC Flow:**
-Next.js Frontend → Express Backend → IPC Request → Electron Main Process → Repository → Database
+3. **AI Provider Factory**:
+   - Providers in `src/features/common/ai/providers/`
+   - Register new providers in `factory.js`
+   - Supports: OpenAI, Anthropic, Google Gemini, Deepgram, Whisper, Ollama
 
 ### Key Services
 
-- `authService` - Firebase authentication and user state management
-- `modelStateService` - AI provider and model selection management  
+- `authService` - Firebase authentication and user management
+- `modelStateService` - AI provider and model selection
 - `encryptionService` - Data encryption for Firebase storage
-- `ollamaService` - Local Ollama LLM management
-- `whisperService` - Local Whisper STT management
+- `teamService` - Team collaboration and permissions
+- `trailbaseService` - TrailBase backend communication
 
 ### Database Schema
 
-Single source of truth: `src/features/common/config/schema.js`
-- Contains all SQLite table definitions
-- Any schema changes must be updated here
-- Supports sessions, transcripts, AI messages, summaries, presets, models
+**Single source of truth**: `src/features/common/config/schema.js`
 
-### AI Provider Integration
-
-Add new providers in `src/features/common/ai/providers/`:
-1. Create provider file implementing base interface
-2. Register in `factory.js`
-3. Providers handle: OpenAI, Anthropic, Google Gemini, Deepgram, Whisper, Ollama
+Key tables:
+- `users` - User accounts with team associations
+- `sessions` - Recording/chat sessions
+- `transcripts` - Audio transcriptions
+- `ai_messages` - Chat messages
+- `summaries` - AI-generated summaries
+- `teams` - Team organizations
+- `team_members` - Team membership and roles
 
 ### Build System
 
-- `build.js` - esbuild configuration for renderer process
-- Builds `HeaderController.js` and `PickleGlassApp.js` to `public/build/`
-- Next.js handles web dashboard builds separately
+- **Renderer**: `build.js` uses esbuild to bundle `HeaderController.js` and `PickleGlassApp.js`
+- **Web**: Next.js handles web dashboard builds
+- **Output**: Renderer builds to `public/build/`, web builds to `mindstream_web/.next/`
 
-### Security Considerations
+### TrailBase Configuration
 
-- API keys stored encrypted via keychain/Windows Credential Manager
+- Config file: `trailbase.json`
+- Database: `./trailbase_data/glass.db`
+- API endpoint: `http://localhost:8080`
+- Migrations: `./migrations/trailbase/`
+
+### Security Patterns
+
+- API keys stored in system keychain (never in code)
 - All Firebase data encrypted using `createEncryptedConverter`
-- No sensitive data in logs or commits
-- Protocol handling for deep links (`pickleglass://`)
+- Team data isolation via database-per-tenant pattern
+- JWT authentication for TrailBase API
 
-## Development Workflow
+## Common Development Tasks
 
-1. Always run `npm run setup` for new environments
-2. Use `npm run lint` before committing
-3. Feature development should follow existing patterns in `src/features/`
-4. New repositories need both SQLite and Firebase implementations
-5. UI changes require building renderer process
-6. Web dashboard changes need separate Next.js build
+### Adding a New AI Provider
+1. Create provider file in `src/features/common/ai/providers/`
+2. Implement base interface methods
+3. Register in `src/features/common/ai/providers/factory.js`
+4. Add API key management in settings
 
-## Common Issues
+### Creating a New Feature Module
+1. Create directory in `src/features/[feature-name]/`
+2. Add service in `services/` implementing business logic
+3. Create repositories with SQLite and Firebase implementations
+4. Add IPC handlers in main process
+5. Create UI components in `src/ui/`
 
-- Node.js version must be 20.x.x for native dependencies
-- Windows requires Build Tools for Visual Studio
-- Python required for native module compilation
-- SQLite database automatically created on first run
-- Firebase requires authentication for cloud features
+### Modifying Database Schema
+1. Update `src/features/common/config/schema.js`
+2. Create migration in `src/features/common/config/migrations/`
+3. Update both SQLite and Firebase repository implementations
+4. Run tests to verify compatibility

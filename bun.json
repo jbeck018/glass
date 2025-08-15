@@ -1,0 +1,80 @@
+{
+  "name": "mindstream-glass-monorepo",
+  "version": "0.2.4",
+  "description": "MindStream Glass - TypeScript Monorepo with Bun",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "setup": "bun install && bun run build:packages && bun run setup:apps",
+    "setup:apps": "cd apps/web-dashboard && bun install && bun run build",
+    "build": "bun run build:packages && bun run build:apps",
+    "build:packages": "bun run build:types && bun run build:validation && bun run build:ipc && bun run build:database",
+    "build:types": "cd packages/types && bun run build",
+    "build:validation": "cd packages/validation && bun run build",
+    "build:ipc": "cd packages/ipc && bun run build",
+    "build:database": "cd packages/database && bun run build",
+    "build:apps": "bun run build:electron && bun run build:web",
+    "build:electron": "bun run build:electron-main && bun run build:electron-renderer",
+    "build:electron-main": "cd apps/electron-main && bun run build",
+    "build:electron-renderer": "cd apps/electron-renderer && bun run build",
+    "build:web": "cd apps/web-dashboard && bun run build",
+    "dev": "bun run dev:electron",
+    "dev:electron": "concurrently \"bun run dev:electron-main\" \"bun run dev:electron-renderer\"",
+    "dev:electron-main": "cd apps/electron-main && bun run dev",
+    "dev:electron-renderer": "cd apps/electron-renderer && bun run dev",
+    "dev:web": "cd apps/web-dashboard && bun run dev",
+    "start": "bun run build:electron-renderer && cd apps/electron-main && bun run start",
+    "lint": "bun run lint:packages && bun run lint:apps",
+    "lint:packages": "eslint packages/*/src/**/*.ts",
+    "lint:apps": "eslint apps/*/src/**/*.{ts,tsx}",
+    "type-check": "bun run type-check:packages && bun run type-check:apps",
+    "type-check:packages": "cd packages/types && bun run type-check && cd ../validation && bun run type-check && cd ../ipc && bun run type-check && cd ../database && bun run type-check",
+    "type-check:apps": "cd apps/electron-main && bun run type-check && cd ../electron-renderer && bun run type-check && cd ../web-dashboard && bun run type-check",
+    "test": "bun test",
+    "test:packages": "cd packages && bun test",
+    "test:apps": "cd apps && bun test",
+    "clean": "bun run clean:packages && bun run clean:apps",
+    "clean:packages": "rm -rf packages/*/dist packages/*/build packages/*/node_modules",
+    "clean:apps": "rm -rf apps/*/dist apps/*/build apps/*/node_modules",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md}\""
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@typescript-eslint/eslint-plugin": "^6.15.0",
+    "@typescript-eslint/parser": "^6.15.0",
+    "concurrently": "^8.2.2",
+    "eslint": "^8.56.0",
+    "prettier": "^3.1.1",
+    "typescript": "^5.3.3"
+  },
+  "peerDependencies": {
+    "typescript": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "bun": ">=1.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mindstream-team/glass.git"
+  },
+  "author": {
+    "name": "MindStream Team"
+  },
+  "license": "GPL-3.0",
+  "keywords": [
+    "mindstream",
+    "glass",
+    "ai-assistant",
+    "electron",
+    "typescript",
+    "monorepo",
+    "bun",
+    "real-time",
+    "collaboration"
+  ]
+}

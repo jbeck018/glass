@@ -1,0 +1,69 @@
+{
+  "name": "@mindstream/database",
+  "version": "0.2.4",
+  "description": "Type-safe database layer for MindStream Glass using Kysely",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./kysely": {
+      "types": "./dist/kysely/index.d.ts",
+      "import": "./dist/kysely/index.js"
+    },
+    "./sqlite": {
+      "types": "./dist/sqlite.d.ts",
+      "import": "./dist/sqlite.js"
+    },
+    "./supabase": {
+      "types": "./dist/supabase.d.ts",
+      "import": "./dist/supabase.js"
+    }
+  },
+  "files": [
+    "dist/**/*"
+  ],
+  "scripts": {
+    "build": "tsc --build",
+    "dev": "tsc --build --watch",
+    "clean": "rm -rf dist",
+    "type-check": "tsc --noEmit",
+    "lint": "eslint src/**/*.ts",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@mindstream/types": "workspace:*",
+    "@mindstream/validation": "workspace:*",
+    "kysely": "^0.27.2"
+  },
+  "peerDependencies": {
+    "better-sqlite3": "^9.6.0",
+    "@supabase/supabase-js": "^2.38.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/better-sqlite3": "^7.6.8",
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.3"
+  },
+  "keywords": [
+    "database",
+    "kysely",
+    "sqlite",
+    "supabase",
+    "typescript",
+    "mindstream"
+  ],
+  "author": {
+    "name": "MindStream Team"
+  },
+  "license": "GPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mindstream-team/glass.git",
+    "directory": "packages/database"
+  }
+}

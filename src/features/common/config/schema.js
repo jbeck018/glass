@@ -279,6 +279,128 @@ const LATEST_SCHEMA = {
             'FOREIGN KEY (created_by) REFERENCES users(uid) ON DELETE CASCADE'
         ]
     },
+    // Integration Management Tables
+    integrations: {
+        columns: [
+            { name: 'id', type: 'TEXT PRIMARY KEY' }, // UUID
+            { name: 'team_id', type: 'TEXT NOT NULL' },
+            { name: 'provider', type: 'TEXT NOT NULL' }, // slack, salesforce, hubspot, etc.
+            { name: 'name', type: 'TEXT NOT NULL' },
+            { name: 'description', type: 'TEXT' },
+            { name: 'config', type: 'TEXT NOT NULL' }, // JSON config (encrypted)
+            { name: 'auth_type', type: 'TEXT NOT NULL' }, // oauth, api_key, webhook
+            { name: 'auth_data', type: 'TEXT' }, // Encrypted auth credentials
+            { name: 'webhook_url', type: 'TEXT' }, // Unique webhook endpoint
+            { name: 'webhook_secret', type: 'TEXT' }, // Webhook verification secret
+            { name: 'status', type: 'TEXT DEFAULT \'active\'' }, // active, inactive, error
+            { name: 'last_sync_at', type: 'INTEGER' },
+            { name: 'next_sync_at', type: 'INTEGER' },
+            { name: 'sync_frequency', type: 'INTEGER DEFAULT 300' }, // seconds
+            { name: 'rate_limit_per_minute', type: 'INTEGER DEFAULT 60' },
+            { name: 'retry_count', type: 'INTEGER DEFAULT 0' },
+            { name: 'last_error', type: 'TEXT' },
+            { name: 'created_by', type: 'TEXT NOT NULL' },
+            { name: 'created_at', type: 'INTEGER NOT NULL' },
+            { name: 'updated_at', type: 'INTEGER NOT NULL' }
+        ],
+        indexes: [
+            'CREATE INDEX IF NOT EXISTS idx_integrations_team_id ON integrations(team_id)',
+            'CREATE INDEX IF NOT EXISTS idx_integrations_provider ON integrations(provider)',
+            'CREATE INDEX IF NOT EXISTS idx_integrations_status ON integrations(status)',
+            'CREATE INDEX IF NOT EXISTS idx_integrations_next_sync ON integrations(next_sync_at)',
+            'CREATE INDEX IF NOT EXISTS idx_integrations_webhook ON integrations(webhook_url)',
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_integrations_team_provider ON integrations(team_id, provider, name)'
+        ],
+        constraints: [
+            'FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE',
+            'FOREIGN KEY (created_by) REFERENCES users(uid) ON DELETE CASCADE'
+        ]
+    },
+    integration_events: {
+        columns: [
+            { name: 'id', type: 'TEXT PRIMARY KEY' }, // UUID
+            { name: 'integration_id', type: 'TEXT NOT NULL' },
+            { name: 'event_type', type: 'TEXT NOT NULL' }, // webhook, sync, api_call
+            { name: 'event_source', type: 'TEXT NOT NULL' }, // external, internal
+            { name: 'payload', type: 'TEXT' }, // JSON event data (encrypted if sensitive)
+            { name: 'processing_status', type: 'TEXT DEFAULT \'pending\'' }, // pending, processing, completed, failed
+            { name: 'workflow_id', type: 'TEXT' }, // Temporal workflow ID
+            { name: 'retry_count', type: 'INTEGER DEFAULT 0' },
+            { name: 'error_message', type: 'TEXT' },
+            { name: 'processed_at', type: 'INTEGER' },
+            { name: 'created_at', type: 'INTEGER NOT NULL' }
+        ],
+        indexes: [
+            'CREATE INDEX IF NOT EXISTS idx_integration_events_integration_id ON integration_events(integration_id)',
+            'CREATE INDEX IF NOT EXISTS idx_integration_events_type ON integration_events(event_type)',
+            'CREATE INDEX IF NOT EXISTS idx_integration_events_status ON integration_events(processing_status)',
+            'CREATE INDEX IF NOT EXISTS idx_integration_events_workflow ON integration_events(workflow_id)',
+            'CREATE INDEX IF NOT EXISTS idx_integration_events_created_at ON integration_events(created_at)'
+        ],
+        constraints: [
+            'FOREIGN KEY (integration_id) REFERENCES integrations(id) ON DELETE CASCADE'
+        ]
+    },
+    integration_data_mappings: {
+        columns: [
+            { name: 'id', type: 'TEXT PRIMARY KEY' }, // UUID
+            { name: 'integration_id', type: 'TEXT NOT NULL' },
+            { name: 'source_field', type: 'TEXT NOT NULL' },
+            { name: 'target_field', type: 'TEXT NOT NULL' },
+            { name: 'transformation_rules', type: 'TEXT' }, // JSON transformation config
+            { name: 'is_bidirectional', type: 'INTEGER DEFAULT 0' },
+            { name: 'created_at', type: 'INTEGER NOT NULL' },
+            { name: 'updated_at', type: 'INTEGER NOT NULL' }
+        ],
+        indexes: [
+            'CREATE INDEX IF NOT EXISTS idx_data_mappings_integration_id ON integration_data_mappings(integration_id)',
+            'CREATE INDEX IF NOT EXISTS idx_data_mappings_source_field ON integration_data_mappings(source_field)',
+            'CREATE INDEX IF NOT EXISTS idx_data_mappings_target_field ON integration_data_mappings(target_field)'
+        ],
+        constraints: [
+            'FOREIGN KEY (integration_id) REFERENCES integrations(id) ON DELETE CASCADE'
+        ]
+    },
+    integration_audit_logs: {
+        columns: [
+            { name: 'id', type: 'TEXT PRIMARY KEY' }, // UUID
+            { name: 'integration_id', type: 'TEXT NOT NULL' },
+            { name: 'user_id', type: 'TEXT' },
+            { name: 'action', type: 'TEXT NOT NULL' }, // create, update, delete, sync, webhook_received
+            { name: 'resource_type', type: 'TEXT' }, // contact, deal, message, etc.
+            { name: 'resource_id', type: 'TEXT' },
+            { name: 'changes', type: 'TEXT' }, // JSON of what changed
+            { name: 'metadata', type: 'TEXT' }, // Additional context (JSON)
+            { name: 'ip_address', type: 'TEXT' },
+            { name: 'user_agent', type: 'TEXT' },
+            { name: 'created_at', type: 'INTEGER NOT NULL' }
+        ],
+        indexes: [
+            'CREATE INDEX IF NOT EXISTS idx_audit_logs_integration_id ON integration_audit_logs(integration_id)',
+            'CREATE INDEX IF NOT EXISTS idx_audit_logs_user_id ON integration_audit_logs(user_id)',
+            'CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON integration_audit_logs(action)',
+            'CREATE INDEX IF NOT EXISTS idx_audit_logs_resource ON integration_audit_logs(resource_type, resource_id)',
+            'CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON integration_audit_logs(created_at)'
+        ],
+        constraints: [
+            'FOREIGN KEY (integration_id) REFERENCES integrations(id) ON DELETE CASCADE',
+            'FOREIGN KEY (user_id) REFERENCES users(uid) ON DELETE SET NULL'
+        ]
+    },
+    integration_rate_limits: {
+        columns: [
+            { name: 'integration_id', type: 'TEXT PRIMARY KEY' },
+            { name: 'current_requests', type: 'INTEGER DEFAULT 0' },
+            { name: 'window_start', type: 'INTEGER NOT NULL' },
+            { name: 'window_duration', type: 'INTEGER NOT NULL' }, // seconds
+            { name: 'max_requests', type: 'INTEGER NOT NULL' },
+            { name: 'reset_at', type: 'INTEGER NOT NULL' },
+            { name: 'updated_at', type: 'INTEGER NOT NULL' }
+        ],
+        constraints: [
+            'FOREIGN KEY (integration_id) REFERENCES integrations(id) ON DELETE CASCADE'
+        ]
+    },
     // Schema version tracking for migrations
     schema_migrations: {
         columns: [

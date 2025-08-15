@@ -1,0 +1,65 @@
+{
+  "name": "@mindstream/validation",
+  "version": "0.2.4",
+  "description": "Runtime validation schemas for MindStream Glass using Zod",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./database": {
+      "types": "./dist/schemas/database.d.ts",
+      "import": "./dist/schemas/database.js"
+    },
+    "./ipc": {
+      "types": "./dist/schemas/ipc.d.ts",
+      "import": "./dist/schemas/ipc.js"
+    },
+    "./ai": {
+      "types": "./dist/schemas/ai.d.ts",
+      "import": "./dist/schemas/ai.js"
+    },
+    "./team": {
+      "types": "./dist/schemas/team.d.ts",
+      "import": "./dist/schemas/team.js"
+    }
+  },
+  "files": [
+    "dist/**/*"
+  ],
+  "scripts": {
+    "build": "tsc --build",
+    "dev": "tsc --build --watch",
+    "clean": "rm -rf dist",
+    "type-check": "tsc --noEmit",
+    "lint": "eslint src/**/*.ts",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@mindstream/types": "workspace:*",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.3.3"
+  },
+  "keywords": [
+    "validation",
+    "zod",
+    "typescript",
+    "mindstream",
+    "runtime"
+  ],
+  "author": {
+    "name": "MindStream Team"
+  },
+  "license": "GPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mindstream-team/glass.git",
+    "directory": "packages/validation"
+  }
+}

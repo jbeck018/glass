@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "lib": ["ES2022"],
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "declaration": false,
+    "sourceMap": true,
+    "allowJs": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": false,
+    
+    // Node.js specific
+    "types": ["node", "electron"],
+    
+    // Electron main process doesn't need DOM types
+    "lib": ["ES2022"],
+    
+    // Path mapping for packages
+    "baseUrl": ".",
+    "paths": {
+      "@mindstream/types": ["../../packages/types/src/index"],
+      "@mindstream/types/*": ["../../packages/types/src/*"],
+      "@mindstream/validation": ["../../packages/validation/src/index"],
+      "@mindstream/validation/*": ["../../packages/validation/src/*"],
+      "@mindstream/ipc": ["../../packages/ipc/src/index"],
+      "@mindstream/ipc/*": ["../../packages/ipc/src/*"],
+      "@mindstream/database": ["../../packages/database/src/index"],
+      "@mindstream/database/*": ["../../packages/database/src/*"]
+    }
+  },
+  "include": [
+    "src/**/*",
+    "../../src/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "../../src/ui/**/*",
+    "../../src/preload.js"
+  ],
+  "references": [
+    {
+      "path": "../../packages/types"
+    },
+    {
+      "path": "../../packages/validation"
+    },
+    {
+      "path": "../../packages/ipc"
+    },
+    {
+      "path": "../../packages/database"
+    }
+  ],
+  "ts-node": {
+    "esm": false,
+    "compilerOptions": {
+      "module": "CommonJS"
+    }
+  }
+}

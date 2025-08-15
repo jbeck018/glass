@@ -1,0 +1,443 @@
+# MindStream Glass - Durable-Flow Integration Development Environment
+# 
+# This Docker Compose configuration sets up a complete local development environment
+# for the MindStream Glass durable-flow integration platform, including:
+# 
+# - Durable-Flow server and dependencies
+# - Redis for caching and rate limiting  
+# - PostgreSQL for durable-flow data storage
+# - Monitoring and observability stack
+# - MindStream integration workers
+# - Development tools and utilities
+
+version: '3.8'
+
+services:
+  # =================== CORE DURABLE-FLOW SERVICES ===================
+  
+  # PostgreSQL database for durable-flow persistence
+  durable-flow-postgres:
+    image: postgres:15-alpine
+    container_name: mindstream-durable-flow-postgres
+    environment:
+      POSTGRES_DB: durableflow
+      POSTGRES_USER: durableflow
+      POSTGRES_PASSWORD: durableflow_dev_password
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - durable-flow-postgres-data:/var/lib/postgresql/data
+      - ./docker/durable-flow/init-db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U durableflow -d durableflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+
+  # Redis for caching, rate limiting, and session storage
+  durable-flow-redis:
+    image: redis:7-alpine
+    container_name: mindstream-durable-flow-redis
+    command: redis-server --appendonly yes --requirepass redis_dev_password
+    volumes:
+      - durable-flow-redis-data:/data
+      - ./docker/durable-flow/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+
+  # Durable-Flow Core Engine
+  durable-flow-server:
+    image: durableflow/durable-flow:latest
+    container_name: mindstream-durable-flow-server
+    environment:
+      # Database Configuration
+      DB_HOST: durable-flow-postgres
+      DB_PORT: 5432
+      DB_NAME: durableflow
+      DB_USER: durableflow
+      DB_PASSWORD: durableflow_dev_password
+      DB_SSL_MODE: disable
+      
+      # Redis Configuration
+      REDIS_HOST: durable-flow-redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: redis_dev_password
+      REDIS_DB: 0
+      
+      # Server Configuration
+      GRPC_PORT: 7233
+      HTTP_PORT: 7234
+      WEBSOCKET_PORT: 7235
+      
+      # Development Settings
+      LOG_LEVEL: info
+      ENABLE_METRICS: true
+      ENABLE_PPROF: true
+      
+      # Namespace Configuration
+      DEFAULT_NAMESPACE: mindstream-dev
+      
+      # Worker Configuration
+      MAX_CONCURRENT_WORKFLOW_TASK_EXECUTIONS: 1000
+      MAX_CONCURRENT_ACTIVITY_TASK_EXECUTIONS: 1000
+      
+      # History Configuration
+      HISTORY_RETENTION_DAYS: 7
+      
+      # Security (Development Only)
+      DISABLE_AUTH: true
+      ENABLE_CORS: true
+    ports:
+      - "7233:7233"  # gRPC
+      - "7234:7234"  # HTTP API
+      - "7235:7235"  # WebSocket
+      - "6060:6060"  # pprof (development)
+    depends_on:
+      durable-flow-postgres:
+        condition: service_healthy
+      durable-flow-redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7234/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    volumes:
+      - ./docker/durable-flow/config.yaml:/app/config.yaml:ro
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+
+  # Durable-Flow Web UI (Optional)
+  durable-flow-ui:
+    image: durableflow/durable-flow-ui:latest
+    container_name: mindstream-durable-flow-ui
+    environment:
+      DURABLE_FLOW_API_HOST: durable-flow-server:7234
+      DURABLE_FLOW_GRPC_HOST: durable-flow-server:7233
+    ports:
+      - "8080:8080"
+    depends_on:
+      durable-flow-server:
+        condition: service_healthy
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+
+  # =================== MINDSTREAM INTEGRATION SERVICES ===================
+
+  # MindStream Integration Worker
+  mindstream-integration-worker:
+    build:
+      context: .
+      dockerfile: docker/integration-worker/Dockerfile
+      args:
+        NODE_VERSION: 20
+    container_name: mindstream-integration-worker
+    environment:
+      # Durable-Flow Connection
+      DURABLE_FLOW_HOST: durable-flow-server:7233
+      DURABLE_FLOW_NAMESPACE: mindstream-dev
+      
+      # Worker Configuration
+      WORKER_ID: mindstream-worker-dev-001
+      TASK_QUEUE: mindstream-integrations-dev
+      MAX_CONCURRENT_ACTIVITIES: 5
+      MAX_CONCURRENT_WORKFLOWS: 2
+      
+      # Redis Configuration (for caching)
+      REDIS_HOST: durable-flow-redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: redis_dev_password
+      
+      # Monitoring
+      ENABLE_METRICS: true
+      METRICS_PORT: 9090
+      HEALTH_CHECK_PORT: 8081
+      LOG_LEVEL: info
+      
+      # Resource Limits
+      MEMORY_LIMIT_MB: 1024
+      CPU_LIMIT_CORES: 1
+      
+      # Development
+      NODE_ENV: development
+    ports:
+      - "9090:9090"  # Metrics
+      - "8081:8081"  # Health check
+    depends_on:
+      durable-flow-server:
+        condition: service_healthy
+      durable-flow-redis:
+        condition: service_healthy
+    volumes:
+      - ./src:/app/src:ro
+      - ./package.json:/app/package.json:ro
+      - ./tsconfig.json:/app/tsconfig.json:ro
+      - mindstream-worker-logs:/app/logs
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # =================== MONITORING AND OBSERVABILITY ===================
+
+  # Prometheus for metrics collection
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: mindstream-prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'
+      - '--web.enable-admin-api'
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./docker/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+
+  # Grafana for metrics visualization
+  grafana:
+    image: grafana/grafana:latest
+    container_name: mindstream-grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: false
+      GF_INSTALL_PLUGINS: redis-datasource
+    ports:
+      - "3001:3000"
+    volumes:
+      - ./docker/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./docker/monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./docker/monitoring/grafana/dashboard-config:/etc/grafana/provisioning/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+
+  # Jaeger for distributed tracing
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: mindstream-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: true
+    ports:
+      - "16686:16686"  # Web UI
+      - "14268:14268"  # HTTP collector
+    volumes:
+      - jaeger-data:/tmp
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+
+  # =================== DEVELOPMENT TOOLS ===================
+
+  # Redis Commander for Redis management
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: mindstream-redis-commander
+    environment:
+      REDIS_HOSTS: local:durable-flow-redis:6379:0:redis_dev_password
+      HTTP_USER: admin
+      HTTP_PASSWORD: admin
+    ports:
+      - "8082:8081"
+    depends_on:
+      - durable-flow-redis
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+
+  # PgAdmin for PostgreSQL management
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: mindstream-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@mindstream.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+    ports:
+      - "8083:80"
+    volumes:
+      - ./docker/pgadmin/servers.json:/pgadmin4/servers.json:ro
+      - pgadmin-data:/var/lib/pgadmin
+    depends_on:
+      - durable-flow-postgres
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+
+  # Mailhog for email testing (webhooks, notifications)
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: mindstream-mailhog
+    ports:
+      - "1025:1025"  # SMTP
+      - "8084:8025"  # Web UI
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+
+  # =================== MOCK SERVICES FOR TESTING ===================
+
+  # Mock Integration Providers API
+  mock-integration-api:
+    build:
+      context: ./docker/mock-services
+      dockerfile: Dockerfile.mock-api
+    container_name: mindstream-mock-integration-api
+    environment:
+      PORT: 3000
+      ENABLE_RATE_LIMITING: true
+      ENABLE_WEBHOOKS: true
+      WEBHOOK_DELAY_MS: 1000
+      FAILURE_RATE: 0.05  # 5% failure rate for testing
+    ports:
+      - "3002:3000"
+    volumes:
+      - ./docker/mock-services/api-responses:/app/responses:ro
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Mock EventBridge for testing event publishing
+  mock-eventbridge:
+    image: localstack/localstack:latest
+    container_name: mindstream-mock-eventbridge
+    environment:
+      SERVICES: events
+      DEBUG: 1
+      DATA_DIR: /tmp/localstack/data
+      DOCKER_HOST: unix:///var/run/docker.sock
+    ports:
+      - "4566:4566"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock"
+      - localstack-data:/tmp/localstack
+    networks:
+      - mindstream-durable-flow
+    restart: unless-stopped
+
+# =================== VOLUMES ===================
+
+volumes:
+  durable-flow-postgres-data:
+    driver: local
+  durable-flow-redis-data:
+    driver: local
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local
+  jaeger-data:
+    driver: local
+  pgadmin-data:
+    driver: local
+  mindstream-worker-logs:
+    driver: local
+  localstack-data:
+    driver: local
+
+# =================== NETWORKS ===================
+
+networks:
+  mindstream-durable-flow:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+# =================== ADDITIONAL CONFIGURATION FILES ===================
+
+# Create these configuration files in the docker/ directory:
+# 
+# docker/durable-flow/init-db.sql - PostgreSQL initialization
+# docker/durable-flow/config.yaml - Durable-Flow server config
+# docker/durable-flow/redis.conf - Redis configuration
+# docker/integration-worker/Dockerfile - Worker container build
+# docker/monitoring/prometheus.yml - Prometheus config
+# docker/monitoring/grafana/ - Grafana dashboards and datasources
+# docker/pgadmin/servers.json - PgAdmin server definitions
+# docker/mock-services/ - Mock API services for testing
+
+# =================== USAGE INSTRUCTIONS ===================
+
+# Start the entire development environment:
+#   docker-compose -f docker-compose.durable-flow.yml up -d
+
+# Start specific services:
+#   docker-compose -f docker-compose.durable-flow.yml up -d durable-flow-server durable-flow-redis
+
+# View logs:
+#   docker-compose -f docker-compose.durable-flow.yml logs -f mindstream-integration-worker
+
+# Scale workers:
+#   docker-compose -f docker-compose.durable-flow.yml up -d --scale mindstream-integration-worker=3
+
+# Access services:
+#   Durable-Flow UI: http://localhost:8080
+#   Prometheus: http://localhost:9091
+#   Grafana: http://localhost:3001 (admin/admin)
+#   Jaeger: http://localhost:16686
+#   Redis Commander: http://localhost:8082 (admin/admin)
+#   PgAdmin: http://localhost:8083 (admin@mindstream.com/admin)
+#   Mailhog: http://localhost:8084
+#   Mock API: http://localhost:3002
+
+# Stop and clean up:
+#   docker-compose -f docker-compose.durable-flow.yml down -v
+
+# =================== DEVELOPMENT WORKFLOW ===================
+
+# 1. Start the development environment
+# 2. The integration worker will automatically connect to durable-flow-server
+# 3. Use the Durable-Flow UI to monitor workflow executions
+# 4. Use Grafana to monitor system metrics and performance
+# 5. Use the mock services to simulate integration providers
+# 6. Test webhook processing and data synchronization workflows
+# 7. Monitor logs and metrics for debugging and optimization
+
+# =================== PRODUCTION CONSIDERATIONS ===================
+
+# For production deployment:
+# - Use proper secrets management (not environment variables)
+# - Enable TLS/mTLS for all communications
+# - Use persistent volumes for data storage
+# - Set up proper monitoring and alerting
+# - Configure resource limits and scaling policies
+# - Enable authentication and authorization
+# - Use production-grade databases and Redis clusters
+# - Set up backup and disaster recovery procedures

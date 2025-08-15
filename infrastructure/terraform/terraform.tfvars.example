@@ -1,0 +1,61 @@
+# MindStream Glass Terraform Configuration
+# Copy this file to terraform.tfvars and customize for your environment
+
+# Basic Configuration
+aws_region  = "us-east-1"
+environment = "dev"
+
+# Network Configuration
+vpc_cidr = "10.0.0.0/16"
+
+# CORS Configuration - Update with your actual domains
+allowed_origins = [
+  "http://localhost:3000",
+  "http://localhost:8080",
+  "https://yourdomain.com",
+  "https://app.yourdomain.com"
+]
+
+# Database Configuration
+aurora_min_capacity = 0.5
+aurora_max_capacity = 16
+database_backup_retention_days = 7
+enable_deletion_protection = true
+
+# Cache Configuration
+redis_node_type = "cache.r6g.large"
+
+# Lambda Performance Configuration
+lambda_provisioned_concurrency = {
+  auth_service      = 10
+  websocket_handler = 20  
+  ai_proxy         = 5
+}
+
+# Security Configuration
+enable_waf = true
+cognito_mfa_configuration = "OPTIONAL"
+enable_enhanced_monitoring = true
+
+# Cost Optimization
+cloudfront_price_class = "PriceClass_100"  # Use PriceClass_All for production
+enable_spot_instances = false
+
+# Monitoring and Alerting
+alert_email = "alerts@yourdomain.com"
+# slack_webhook_url = "https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK"
+
+# Feature Flags
+enable_ai_bedrock = true
+enable_api_caching = true
+enable_x_ray_tracing = true
+
+# AI Provider Endpoints (use defaults unless you have custom endpoints)
+ai_provider_endpoints = {
+  openai_base_url    = "https://api.openai.com"
+  anthropic_base_url = "https://api.anthropic.com"  
+  gemini_base_url    = "https://generativelanguage.googleapis.com"
+}
+
+# Logging
+lambda_log_retention_days = 14
