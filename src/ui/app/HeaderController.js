@@ -2,6 +2,7 @@ import './MainHeader.js';
 import './ApiKeyHeader.js';
 import './PermissionHeader.js';
 import './WelcomeHeader.js';
+import '../team/components/TeamSwitcher.js';
 
 class HeaderTransitionManager {
     constructor() {

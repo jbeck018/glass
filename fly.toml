@@ -1,0 +1,169 @@
+# fly.toml - MindStream Glass with TrailBase Configuration
+# Optimized for US deployment with SQLite/LiteFS
+
+app = "mindstream-trailbase"
+primary_region = "ord"  # Chicago - central US location
+kill_signal = "SIGINT"
+kill_timeout = 5
+
+[build]
+  dockerfile = "Dockerfile.trailbase"
+  
+[env]
+  # TrailBase Configuration
+  TRAIL_ADDRESS = "0.0.0.0:8080"
+  TRAIL_DEV = "false"
+  TRAIL_LOG_LEVEL = "info"
+  
+  # Application Configuration
+  NODE_ENV = "production"
+  PORT = "8080"
+  
+  # Database Configuration
+  DB_PATH = "/data/main.db"
+  DB_LOGS_PATH = "/data/logs.db"
+  ENABLE_WAL = "true"
+  
+  # Performance Tuning
+  SQLITE_TIMEOUT = "5000"
+  SQLITE_BUSY_TIMEOUT = "10000"
+  MAX_CONNECTIONS = "100"
+
+[experimental]
+  allowed_public_ports = []
+  auto_rollback = true
+  enable_consul = true
+  
+[mounts]
+  source = "data"
+  destination = "/data"
+  initial_size = "10gb"
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 8080
+  processes = ["app"]
+  
+  [[services.ports]]
+    port = 80
+    handlers = ["http"]
+    force_https = true
+    
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "http"]
+    
+  [services.concurrency]
+    type = "connections"
+    hard_limit = 1000
+    soft_limit = 800
+    
+  [[services.tcp_checks]]
+    interval = "15s"
+    timeout = "2s"
+    grace_period = "30s"
+    restart_limit = 3
+    
+  [[services.http_checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "5s"
+    method = "get"
+    path = "/_/health"
+    protocol = "http"
+    restart_limit = 0
+    tls_skip_verify = false
+    
+    [services.http_checks.headers]
+      X-Health-Check = "fly.io"
+
+# LiteFS Configuration for Multi-Region SQLite Replication
+[litefs]
+  enabled = true
+  mount_dir = "/litefs"
+  
+  # Primary election configuration
+  [litefs.lease]
+    type = "consul"
+    advertise_url = "http://${HOSTNAME}.vm.${FLY_APP_NAME}.internal:20202"
+    
+  # Replication settings
+  [litefs.replication]
+    enabled = true
+    retention = "24h"
+    snapshot_interval = "5m"
+    
+  # Proxy configuration for automatic failover
+  [litefs.proxy]
+    target = "localhost:8080"
+    db_path = "/data/main.db"
+    bind = "0.0.0.0:8081"
+
+# Process Groups for Different Workloads
+[processes]
+  app = "trail run --config /app/trailbase.config"
+  backup = "/app/scripts/backup.sh"
+
+# Scaling Configuration
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 2
+  memory_mb = 1024
+
+# Metrics and Monitoring
+[metrics]
+  port = 9090
+  path = "/metrics"
+
+# Deploy Configuration
+[deploy]
+  release_command = "/app/scripts/migrate.sh"
+  strategy = "canary"
+  wait_timeout = "5m"
+  
+# Restart Policy
+[[restart]]
+  policy = "on-failure"
+  max_retries = 3
+  
+# Regions for Multi-Region Deployment
+# Uncomment to enable additional regions
+# [regions]
+#   sea = 1  # Seattle
+#   lax = 1  # Los Angeles  
+#   ewr = 1  # Newark
+#   dfw = 1  # Dallas
+
+# Statics Configuration for Web Assets
+[[statics]]
+  guest_path = "/app/public"
+  url_prefix = "/static"
+  
+# Health Check Handlers
+[checks]
+  [checks.trailbase]
+    type = "http"
+    interval = "10s"
+    timeout = "2s"
+    method = "GET"
+    path = "/_/health"
+    
+  [checks.database]
+    type = "script"
+    interval = "30s"
+    timeout = "5s"
+    command = "/app/scripts/check-db.sh"
+
+# Auto-scaling Configuration
+[services.auto_scale]
+  min_instances = 2
+  max_instances = 10
+  
+  [services.auto_scale.metrics]
+    type = "requests"
+    target = 100
+    
+  [services.auto_scale.policy]
+    scale_up_change = 2
+    scale_down_change = 1
+    cooldown = "60s"

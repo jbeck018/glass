@@ -701,6 +701,10 @@ export class SettingsView extends LitElement {
         installingModels: { type: Object, state: true },
         // Whisper related properties
         whisperModels: { type: Array, state: true },
+        // Team related properties
+        teamMode: { type: Boolean },
+        currentTeam: { type: Object },
+        showTeamSettings: { type: Boolean, state: true },
     };
     //////// after_modelStateService ////////
 
@@ -733,6 +737,11 @@ export class SettingsView extends LitElement {
         // Whisper related
         this.whisperModels = [];
         this.whisperProgressTracker = null; // Will be initialized when needed
+        // Team related
+        this.teamMode = false;
+        this.currentTeam = null;
+        this.showTeamSettings = false;
+        
         this.handleUsePicklesKey = this.handleUsePicklesKey.bind(this)
         this.autoUpdateEnabled = true;
         this.autoUpdateLoading = true;
@@ -1786,6 +1795,52 @@ export class SettingsView extends LitElement {
             </div>
         `;
 
+    // Team-related handlers
+    handleCreateTeam = async () => {
+        if (window.api && window.api.teamView) {
+            await window.api.teamView.showTeamCreationWizard();
+        }
+    }
+
+    handleJoinTeam = async () => {
+        if (window.api && window.api.teamView) {
+            await window.api.teamView.showJoinTeamDialog();
+        }
+    }
+
+    handleTeamDashboard = async () => {
+        if (window.api && window.api.mainHeader) {
+            await window.api.mainHeader.switchToView('team-dashboard');
+        }
+    }
+
+    handleTeamMembers = async () => {
+        if (window.api && window.api.teamView) {
+            await window.api.teamView.showTeamMemberManagement();
+        }
+    }
+
+    handleTeamSettings = async () => {
+        if (window.api && window.api.teamView) {
+            await window.api.teamView.showTeamSettingsPanel();
+        }
+    }
+
+    handleTeamNotifications = async () => {
+        if (window.api && window.api.teamView) {
+            await window.api.teamView.showTeamNotificationSettings();
+        }
+    }
+
+    handleLeaveTeam = async () => {
+        if (window.api && window.api.teamView) {
+            const confirmed = await window.api.teamView.showLeaveTeamConfirmation();
+            if (confirmed) {
+                await window.api.teamView.leaveCurrentTeam();
+            }
+        }
+    }
+
         return html`
             <div class="settings-container">
                 <div class="header-section">
@@ -1876,6 +1931,49 @@ export class SettingsView extends LitElement {
                     <button class="settings-button full-width" @click=${this.handleToggleInvisibility}>
                         <span>${this.isContentProtectionOn ? 'Disable Invisibility' : 'Enable Invisibility'}</span>
                     </button>
+
+                    ${this.teamMode && this.currentTeam ? html`
+                        <div class="team-section" style="border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 12px; margin-top: 12px;">
+                            <div class="team-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                                <span style="font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.9);">
+                                    Team: ${this.currentTeam.name}
+                                </span>
+                                <button class="team-toggle" @click=${() => this.showTeamSettings = !this.showTeamSettings}
+                                    style="background: none; border: none; color: rgba(255, 255, 255, 0.6); font-size: 10px; cursor: pointer;">
+                                    ${this.showTeamSettings ? '▼' : '▶'}
+                                </button>
+                            </div>
+                            
+                            ${this.showTeamSettings ? html`
+                                <div class="team-settings-expanded">
+                                    <button class="settings-button full-width" @click=${this.handleTeamDashboard}>
+                                        <span>Team Dashboard</span>
+                                    </button>
+                                    <button class="settings-button full-width" @click=${this.handleTeamMembers}>
+                                        <span>Manage Members</span>
+                                    </button>
+                                    <button class="settings-button full-width" @click=${this.handleTeamSettings}>
+                                        <span>Team Settings</span>
+                                    </button>
+                                    <button class="settings-button full-width" @click=${this.handleTeamNotifications}>
+                                        <span>Notifications</span>
+                                    </button>
+                                    <button class="settings-button full-width danger" @click=${this.handleLeaveTeam}>
+                                        <span>Leave Team</span>
+                                    </button>
+                                </div>
+                            ` : ''}
+                        </div>
+                    ` : html`
+                        <div class="team-section" style="border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 12px; margin-top: 12px;">
+                            <button class="settings-button full-width" @click=${this.handleCreateTeam}>
+                                <span>+ Create Team</span>
+                            </button>
+                            <button class="settings-button full-width" @click=${this.handleJoinTeam}>
+                                <span>Join Team</span>
+                            </button>
+                        </div>
+                    `}
                     
                     <div class="bottom-buttons">
                         ${this.firebaseUser

@@ -302,5 +302,139 @@ contextBridge.exposeInMainWorld('api', {
     // Listeners
     onChangeListenCaptureState: (callback) => ipcRenderer.on('change-listen-capture-state', callback),
     removeOnChangeListenCaptureState: (callback) => ipcRenderer.removeListener('change-listen-capture-state', callback)
+  },
+
+  // Team Management APIs
+  team: {
+    // Team Operations
+    createTeam: (teamData) => ipcRenderer.invoke('team:create', teamData),
+    getUserTeams: () => ipcRenderer.invoke('team:get-user-teams'),
+    getTeamDetails: (teamId) => ipcRenderer.invoke('team:get-details', teamId),
+    updateTeam: (teamId, updates) => ipcRenderer.invoke('team:update', { teamId, updates }),
+    deleteTeam: (teamId) => ipcRenderer.invoke('team:delete', teamId),
+    
+    // Member Management
+    getTeamMembers: (teamId) => ipcRenderer.invoke('team:get-members', teamId),
+    inviteMember: (teamId, email, role) => ipcRenderer.invoke('team:invite-member', { teamId, email, role }),
+    updateMemberRole: (teamId, memberId, newRole) => ipcRenderer.invoke('team:update-member-role', { teamId, memberId, newRole }),
+    removeMember: (teamId, memberId) => ipcRenderer.invoke('team:remove-member', { teamId, memberId }),
+    
+    // Invitations
+    getInvitations: (teamId) => ipcRenderer.invoke('team:get-invitations', teamId),
+    acceptInvitation: (invitationId) => ipcRenderer.invoke('team:accept-invitation', invitationId),
+    rejectInvitation: (invitationId) => ipcRenderer.invoke('team:reject-invitation', invitationId),
+    
+    // Permissions
+    checkPermission: (teamId, resource, action, resourceId) => ipcRenderer.invoke('team:check-permission', { teamId, resource, action, resourceId }),
+    getUserPermissions: (teamId) => ipcRenderer.invoke('team:get-user-permissions', teamId),
+    
+    // Analytics
+    getAnalytics: (teamId, options) => ipcRenderer.invoke('team:get-analytics', { teamId, options }),
+    trackActivity: (teamId, activity) => ipcRenderer.invoke('team:track-activity', { teamId, activity }),
+    
+    // Team Switching
+    switchTeam: (teamId) => ipcRenderer.invoke('team:switch', teamId),
+    getCurrentTeam: () => ipcRenderer.invoke('team:get-current'),
+    
+    // Utility
+    searchTeams: (query, filters) => ipcRenderer.invoke('team:search', { query, filters }),
+    getStatistics: (teamId) => ipcRenderer.invoke('team:get-statistics', teamId),
+    
+    // Event Listeners
+    onTeamCreated: (callback) => ipcRenderer.on('team:created', callback),
+    onTeamUpdated: (callback) => ipcRenderer.on('team:updated', callback),
+    onTeamDeleted: (callback) => ipcRenderer.on('team:deleted', callback),
+    onMemberInvited: (callback) => ipcRenderer.on('team:member-invited', callback),
+    onMemberRoleUpdated: (callback) => ipcRenderer.on('team:member-role-updated', callback),
+    onMemberRemoved: (callback) => ipcRenderer.on('team:member-removed', callback),
+    onInvitationAccepted: (callback) => ipcRenderer.on('team:invitation-accepted', callback),
+    onInvitationRejected: (callback) => ipcRenderer.on('team:invitation-rejected', callback),
+    onTeamSwitched: (callback) => ipcRenderer.on('team:switched', callback),
+    
+    // Remove Listeners
+    removeOnTeamCreated: (callback) => ipcRenderer.removeListener('team:created', callback),
+    removeOnTeamUpdated: (callback) => ipcRenderer.removeListener('team:updated', callback),
+    removeOnTeamDeleted: (callback) => ipcRenderer.removeListener('team:deleted', callback),
+    removeOnMemberInvited: (callback) => ipcRenderer.removeListener('team:member-invited', callback),
+    removeOnMemberRoleUpdated: (callback) => ipcRenderer.removeListener('team:member-role-updated', callback),
+    removeOnMemberRemoved: (callback) => ipcRenderer.removeListener('team:member-removed', callback),
+    removeOnInvitationAccepted: (callback) => ipcRenderer.removeListener('team:invitation-accepted', callback),
+    removeOnInvitationRejected: (callback) => ipcRenderer.removeListener('team:invitation-rejected', callback),
+    removeOnTeamSwitched: (callback) => ipcRenderer.removeListener('team:switched', callback)
+  },
+
+  // Real-time Collaboration APIs
+  collaboration: {
+    // Session Collaboration
+    shareSession: (sessionId, teamId, participantIds, permissions) => ipcRenderer.invoke('collaboration:share-session', { sessionId, teamId, participantIds, permissions }),
+    joinSession: (collaborationId) => ipcRenderer.invoke('collaboration:join-session', collaborationId),
+    leaveSession: (collaborationId) => ipcRenderer.invoke('collaboration:leave-session', collaborationId),
+    getActiveSessions: (teamId) => ipcRenderer.invoke('collaboration:get-active-sessions', teamId),
+    endSession: (collaborationId) => ipcRenderer.invoke('collaboration:end-session', collaborationId),
+    
+    // Collaborative Notes
+    createNote: (sessionId, teamId, noteData) => ipcRenderer.invoke('collaboration:create-note', { sessionId, teamId, noteData }),
+    updateNote: (noteId, updates) => ipcRenderer.invoke('collaboration:update-note', { noteId, updates }),
+    getSessionNotes: (sessionId, teamId) => ipcRenderer.invoke('collaboration:get-session-notes', { sessionId, teamId }),
+    
+    // WebSocket Management
+    connectWebSocket: (connectionInfo) => ipcRenderer.invoke('collaboration:connect-websocket', connectionInfo),
+    joinRoom: (roomId, permissions) => ipcRenderer.invoke('collaboration:join-room', { roomId, permissions }),
+    leaveRoom: (roomId) => ipcRenderer.invoke('collaboration:leave-room', roomId),
+    sendRoomMessage: (roomId, message) => ipcRenderer.invoke('collaboration:send-room-message', { roomId, message }),
+    broadcastToTeam: (teamId, message, excludeUsers) => ipcRenderer.invoke('collaboration:broadcast-to-team', { teamId, message, excludeUsers }),
+    
+    // Presence Management
+    updatePresence: (teamId, status, metadata) => ipcRenderer.invoke('collaboration:update-presence', { teamId, status, metadata }),
+    getTeamPresence: (teamId) => ipcRenderer.invoke('collaboration:get-team-presence', teamId),
+    
+    // Session Management
+    getUserSessions: (teamId) => ipcRenderer.invoke('collaboration:get-user-sessions', teamId),
+    syncSessionData: (sessionId, syncData) => ipcRenderer.invoke('collaboration:sync-session-data', { sessionId, syncData }),
+    
+    // Statistics and Monitoring
+    getStatistics: (teamId) => ipcRenderer.invoke('collaboration:get-statistics', teamId),
+    handleError: (errorData) => ipcRenderer.invoke('collaboration:handle-error', errorData),
+    cleanup: () => ipcRenderer.invoke('collaboration:cleanup'),
+    
+    // Event Listeners - Session Events
+    onSessionShared: (callback) => ipcRenderer.on('collaboration:session-shared', callback),
+    onParticipantJoined: (callback) => ipcRenderer.on('collaboration:participant-joined', callback),
+    onParticipantLeft: (callback) => ipcRenderer.on('collaboration:participant-left', callback),
+    onSessionEnded: (callback) => ipcRenderer.on('collaboration:session-ended', callback),
+    onSessionSynced: (callback) => ipcRenderer.on('collaboration:session-synced', callback),
+    
+    // Event Listeners - Note Events
+    onNoteCreated: (callback) => ipcRenderer.on('collaboration:note-created', callback),
+    onNoteUpdated: (callback) => ipcRenderer.on('collaboration:note-updated', callback),
+    
+    // Event Listeners - Room Events
+    onRoomJoined: (callback) => ipcRenderer.on('collaboration:room-joined', callback),
+    onRoomLeft: (callback) => ipcRenderer.on('collaboration:room-left', callback),
+    onWebSocketMessage: (callback) => ipcRenderer.on('collaboration:websocket-message', callback),
+    
+    // Event Listeners - Presence Events
+    onPresenceUpdated: (callback) => ipcRenderer.on('collaboration:presence-updated', callback),
+    onPresenceChanged: (callback) => ipcRenderer.on('collaboration:presence-changed', callback),
+    
+    // Remove Listeners - Session Events
+    removeOnSessionShared: (callback) => ipcRenderer.removeListener('collaboration:session-shared', callback),
+    removeOnParticipantJoined: (callback) => ipcRenderer.removeListener('collaboration:participant-joined', callback),
+    removeOnParticipantLeft: (callback) => ipcRenderer.removeListener('collaboration:participant-left', callback),
+    removeOnSessionEnded: (callback) => ipcRenderer.removeListener('collaboration:session-ended', callback),
+    removeOnSessionSynced: (callback) => ipcRenderer.removeListener('collaboration:session-synced', callback),
+    
+    // Remove Listeners - Note Events
+    removeOnNoteCreated: (callback) => ipcRenderer.removeListener('collaboration:note-created', callback),
+    removeOnNoteUpdated: (callback) => ipcRenderer.removeListener('collaboration:note-updated', callback),
+    
+    // Remove Listeners - Room Events
+    removeOnRoomJoined: (callback) => ipcRenderer.removeListener('collaboration:room-joined', callback),
+    removeOnRoomLeft: (callback) => ipcRenderer.removeListener('collaboration:room-left', callback),
+    removeOnWebSocketMessage: (callback) => ipcRenderer.removeListener('collaboration:websocket-message', callback),
+    
+    // Remove Listeners - Presence Events
+    removeOnPresenceUpdated: (callback) => ipcRenderer.removeListener('collaboration:presence-updated', callback),
+    removeOnPresenceChanged: (callback) => ipcRenderer.removeListener('collaboration:presence-changed', callback)
   }
 });

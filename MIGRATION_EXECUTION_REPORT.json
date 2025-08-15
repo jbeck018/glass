@@ -1,0 +1,86 @@
+{
+  "execution_summary": {
+    "timestamp": "2025-08-15T03:02:08.348Z",
+    "total_execution_time_ms": 48,
+    "sqlite_success": true,
+    "trailbase_success": false,
+    "performance_indexes_created": 55
+  },
+  "sqlite_migrations": {
+    "applied": [],
+    "errors": []
+  },
+  "trailbase_migrations": {
+    "status": "failed",
+    "errors": [
+      "TrailBase service not accessible"
+    ]
+  },
+  "performance_metrics": {
+    "indexes": [
+      "idx_users_team_id",
+      "idx_users_role",
+      "idx_users_status",
+      "idx_users_last_active",
+      "idx_teams_owner_id",
+      "idx_teams_status",
+      "idx_teams_created_at",
+      "idx_team_members_team_id",
+      "idx_team_members_user_id",
+      "idx_team_members_role",
+      "idx_team_members_status",
+      "idx_team_members_unique",
+      "idx_activity_logs_team_id",
+      "idx_activity_logs_user_id",
+      "idx_activity_logs_action",
+      "idx_activity_logs_created_at",
+      "idx_activity_logs_resource",
+      "idx_activity_logs_session",
+      "idx_collab_sessions_team_id",
+      "idx_collab_sessions_session_id",
+      "idx_collab_sessions_creator",
+      "idx_collab_sessions_status",
+      "idx_collab_sessions_started_at",
+      "idx_collab_sessions_activity",
+      "idx_feature_flags_team_id",
+      "idx_feature_flags_feature_key",
+      "idx_feature_flags_enabled",
+      "idx_feature_flags_unique",
+      "idx_permission_templates_team_id",
+      "idx_permission_templates_name",
+      "idx_permission_templates_default",
+      "idx_permission_templates_unique",
+      "idx_team_activity_composite",
+      "idx_collaboration_active",
+      "idx_team_members_active",
+      "idx_feature_flags_lookup",
+      "idx_active_teams",
+      "idx_active_team_members",
+      "idx_enabled_feature_flags",
+      "idx_active_collaboration_sessions",
+      "idx_activity_logs_time_bucket",
+      "idx_sessions_time_range",
+      "idx_user_recent_activity",
+      "idx_user_teams",
+      "idx_activity_by_resource",
+      "idx_session_collaboration",
+      "idx_default_permission_templates",
+      "idx_activity_metadata_search",
+      "idx_large_transcripts",
+      "idx_large_ai_messages",
+      "idx_transcripts_session_fk",
+      "idx_ai_messages_session_fk",
+      "idx_summaries_session_fk",
+      "idx_sessions_user_type",
+      "idx_presets_user_default"
+    ],
+    "constraints": [],
+    "timing": {
+      "memberQuery": 0,
+      "activityQuery": 0
+    }
+  },
+  "recommendations": [
+    "Set up TrailBase service to complete PostgreSQL migrations"
+  ]
+}

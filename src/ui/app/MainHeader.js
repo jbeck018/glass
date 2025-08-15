@@ -1,10 +1,15 @@
 import { html, css, LitElement } from '../assets/lit-core-2.7.4.min.js';
+import '../team/components/TeamNotificationCenter.js';
 
 export class MainHeader extends LitElement {
     static properties = {
         isTogglingSession: { type: Boolean, state: true },
         shortcuts: { type: Object, state: true },
         listenSessionStatus: { type: String, state: true },
+        currentTeam: { type: Object, state: true },
+        teamNotifications: { type: Number, state: true },
+        teamMode: { type: Boolean, state: true },
+        showNotifications: { type: Boolean, state: true },
     };
 
     static styles = css`
@@ -205,6 +210,83 @@ export class MainHeader extends LitElement {
             background: rgba(255, 255, 255, 0.1);
         }
 
+        .team-section {
+            -webkit-app-region: no-drag;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-right: 8px;
+        }
+
+        .team-indicator {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 8px;
+            background: rgba(0, 122, 255, 0.2);
+            border: 1px solid rgba(0, 122, 255, 0.3);
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.9);
+            transition: all 0.15s ease;
+            cursor: pointer;
+        }
+
+        .team-indicator:hover {
+            background: rgba(0, 122, 255, 0.3);
+            border-color: rgba(0, 122, 255, 0.5);
+        }
+
+        .team-icon {
+            width: 12px;
+            height: 12px;
+            border-radius: 2px;
+            background: rgba(0, 122, 255, 0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 7px;
+            font-weight: 600;
+            color: white;
+        }
+
+        .team-switcher {
+            position: relative;
+        }
+
+        .team-notifications {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 16px;
+            height: 16px;
+        }
+
+        .notification-dot {
+            position: absolute;
+            top: -2px;
+            right: -2px;
+            width: 6px;
+            height: 6px;
+            background: rgba(255, 59, 48, 0.9);
+            border-radius: 50%;
+            border: 1px solid rgba(20, 20, 20, 0.8);
+            animation: pulse-notification 2s infinite;
+        }
+
+        @keyframes pulse-notification {
+            0%, 100% {
+                opacity: 1;
+                transform: scale(1);
+            }
+            50% {
+                opacity: 0.7;
+                transform: scale(1.1);
+            }
+        }
+
         .ask-action {
             margin-left: 4px;
         }
@@ -293,7 +375,10 @@ export class MainHeader extends LitElement {
         :host-context(body.has-glass) .header,
         :host-context(body.has-glass) .listen-button,
         :host-context(body.has-glass) .header-actions,
-        :host-context(body.has-glass) .settings-button {
+        :host-context(body.has-glass) .settings-button,
+        :host-context(body.has-glass) .team-section,
+        :host-context(body.has-glass) .team-indicator,
+        :host-context(body.has-glass) .team-icon {
             background: transparent !important;
             filter: none !important;
             box-shadow: none !important;
@@ -313,7 +398,8 @@ export class MainHeader extends LitElement {
 
         :host-context(body.has-glass) .header-actions:hover,
         :host-context(body.has-glass) .settings-button:hover,
-        :host-context(body.has-glass) .listen-button:hover::before {
+        :host-context(body.has-glass) .listen-button:hover::before,
+        :host-context(body.has-glass) .team-indicator:hover {
             background: transparent !important;
         }
         :host-context(body.has-glass) * {
@@ -329,7 +415,10 @@ export class MainHeader extends LitElement {
         :host-context(body.has-glass) .listen-button,
         :host-context(body.has-glass) .header-actions,
         :host-context(body.has-glass) .settings-button,
-        :host-context(body.has-glass) .icon-box {
+        :host-context(body.has-glass) .icon-box,
+        :host-context(body.has-glass) .team-section,
+        :host-context(body.has-glass) .team-indicator,
+        :host-context(body.has-glass) .team-icon {
             border-radius: 0 !important;
         }
         :host-context(body.has-glass) {
@@ -350,6 +439,10 @@ export class MainHeader extends LitElement {
         this.isTogglingSession = false;
         this.listenSessionStatus = 'beforeSession';
         this.animationEndTimer = null;
+        this.currentTeam = null;
+        this.teamNotifications = 0;
+        this.teamMode = false;
+        this.showNotifications = false;
         this.handleAnimationEnd = this.handleAnimationEnd.bind(this);
         this.handleMouseMove = this.handleMouseMove.bind(this);
         this.handleMouseUp = this.handleMouseUp.bind(this);
@@ -492,6 +585,18 @@ export class MainHeader extends LitElement {
                 this.shortcuts = keybinds;
             };
             window.api.mainHeader.onShortcutsUpdated(this._shortcutListener);
+
+            // Team-related event listeners
+            this._teamStateListener = (event, teamData) => {
+                console.log('[MainHeader] Received team state update:', teamData);
+                this.currentTeam = teamData.currentTeam;
+                this.teamMode = teamData.isInTeamMode;
+                this.teamNotifications = teamData.notifications || 0;
+            };
+            
+            if (window.api.teamView) {
+                window.api.teamView.onTeamStateChanged(this._teamStateListener);
+            }
         }
     }
 
@@ -510,6 +615,9 @@ export class MainHeader extends LitElement {
             }
             if (this._shortcutListener) {
                 window.api.mainHeader.removeOnShortcutsUpdated(this._shortcutListener);
+            }
+            if (this._teamStateListener && window.api.teamView) {
+                window.api.teamView.removeOnTeamStateChanged(this._teamStateListener);
             }
         }
     }
@@ -574,6 +682,33 @@ export class MainHeader extends LitElement {
         }
     }
 
+    async _handleTeamSwitcherClick() {
+        if (this.wasJustDragged) return;
+
+        try {
+            if (window.api && window.api.teamView) {
+                await window.api.teamView.showTeamSwitcher();
+            }
+        } catch (error) {
+            console.error('IPC invoke for team switcher failed:', error);
+        }
+    }
+
+    getTeamInitials(teamName) {
+        if (!teamName) return 'T';
+        const words = teamName.trim().split(/\s+/);
+        if (words.length >= 2) {
+            return (words[0][0] + words[1][0]).toUpperCase();
+        }
+        return teamName.substring(0, 2).toUpperCase();
+    }
+
+    async _handleNotificationsClick() {
+        if (this.wasJustDragged) return;
+
+        this.showNotifications = !this.showNotifications;
+    }
+
 
     renderShortcut(accelerator) {
         if (!accelerator) return html``;
@@ -609,6 +744,29 @@ export class MainHeader extends LitElement {
 
         return html`
             <div class="header" @mousedown=${this.handleMouseDown}>
+                ${this.teamMode && this.currentTeam ? html`
+                    <div class="team-section">
+                        <div class="team-indicator" @click=${this._handleTeamSwitcherClick} title="Switch team">
+                            <div class="team-icon">${this.getTeamInitials(this.currentTeam.name)}</div>
+                            <span>${this.currentTeam.name}</span>
+                        </div>
+                        ${this.teamNotifications > 0 ? html`
+                            <div class="team-notifications" @click=${this._handleNotificationsClick}>
+                                <div class="notification-dot"></div>
+                            </div>
+                        ` : ''}
+                        
+                        <team-notification-center
+                            .currentTeam=${this.currentTeam}
+                            .isVisible=${this.showNotifications}
+                            @notification-click=${(e) => {
+                                console.log('Notification clicked:', e.detail);
+                                this.showNotifications = false;
+                            }}
+                        ></team-notification-center>
+                    </div>
+                ` : ''}
+
                 <button 
                     class="listen-button ${Object.keys(buttonClasses).filter(k => buttonClasses[k]).join(' ')}"
                     @click=${this._handleListenClick}

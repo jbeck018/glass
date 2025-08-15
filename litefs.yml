@@ -1,0 +1,175 @@
+# LiteFS Configuration for Multi-Region SQLite Replication
+# Used for Fly.io deployment with distributed read replicas
+
+# Mount directory for LiteFS
+dir: "/litefs"
+
+# Data directory where SQLite files are stored
+data-dir: "/data"
+
+# Exit on validation errors
+exit-on-error: true
+
+# Lease configuration for primary election
+lease:
+  # Use Consul for distributed consensus
+  type: "consul"
+  
+  # Consul configuration
+  consul:
+    # URL for Consul agent
+    url: "http://localhost:8500"
+    
+    # Key for storing lease info
+    key: "litefs/primary"
+    
+    # TTL for lease
+    ttl: "10s"
+    
+    # Lock delay
+    lock-delay: "5s"
+    
+  # Advertise URL for other nodes
+  advertise-url: "http://${HOSTNAME}.vm.${FLY_APP_NAME}.internal:20202"
+  
+  # Hostname to use for primary
+  hostname: "${HOSTNAME}"
+  
+  # Candidate nodes can become primary
+  candidate: true
+  
+  # Promote this node if it's in the primary region
+  promote: ${FLY_REGION == PRIMARY_REGION}
+
+# Proxy configuration for request forwarding
+proxy:
+  # Target application
+  target: "localhost:8080"
+  
+  # Database path to monitor
+  db: "/data/main.db"
+  
+  # Bind address for proxy
+  addr: "0.0.0.0:8081"
+  
+  # Pass through writes to primary
+  passthrough: true
+  
+  # Primary redirect for write operations
+  primary-redirect: true
+
+# HTTP server for metrics and status
+http:
+  addr: "0.0.0.0:20202"
+
+# Backup configuration
+backup:
+  # S3-compatible storage (optional)
+  type: "s3"
+  
+  s3:
+    # Bucket configuration
+    bucket: "${BACKUP_S3_BUCKET}"
+    region: "${BACKUP_S3_REGION:-us-east-1}"
+    
+    # Path prefix for backups
+    path: "litefs-backups"
+    
+    # Retention period
+    retention: "168h"  # 7 days
+    
+    # Backup interval
+    interval: "1h"
+    
+    # Compression
+    compress: true
+
+# Replication settings
+sync:
+  # Sync interval
+  interval: "1s"
+  
+  # Retention period for WAL files
+  retention: "24h"
+  
+  # Snapshot threshold
+  snapshot-threshold: "1GB"
+
+# Database-specific configuration
+databases:
+  - path: "main.db"
+    # Enforce serializable isolation
+    enforce-serializable: true
+    
+    # Page size
+    page-size: 4096
+    
+    # Enable compression
+    compress: true
+    
+  - path: "logs.db"
+    # Logs don't need strict consistency
+    enforce-serializable: false
+    
+    # Larger page size for append-heavy workload
+    page-size: 8192
+    
+    # Enable compression
+    compress: true
+    
+  - path: "tenants/*.db"
+    # Tenant databases with strict isolation
+    enforce-serializable: true
+    
+    # Standard page size
+    page-size: 4096
+    
+    # Enable compression
+    compress: true
+
+# Logging configuration
+log:
+  # Log level
+  level: "info"
+  
+  # Log format
+  format: "json"
+  
+  # Include debug info
+  debug: false
+
+# Performance tuning
+tuning:
+  # Buffer pool size
+  buffer-pool-size: "64MB"
+  
+  # Max pending writes
+  max-pending-writes: 100
+  
+  # Sync timeout
+  sync-timeout: "5s"
+  
+  # Health check interval
+  health-check-interval: "10s"
+
+# Monitoring
+metrics:
+  # Enable Prometheus metrics
+  enabled: true
+  
+  # Metrics path
+  path: "/metrics"
+  
+  # Include detailed metrics
+  detailed: true
+
+# Debugging (disabled in production)
+debug:
+  # Trace all operations
+  trace: false
+  
+  # Profile CPU usage
+  profile: false
+  
+  # Verbose logging
+  verbose: false

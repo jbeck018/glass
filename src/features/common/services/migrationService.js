@@ -1,6 +1,7 @@
 const { doc, writeBatch, Timestamp } = require('firebase/firestore');
 const { getFirestoreInstance } = require('../services/firebaseClient');
 const encryptionService = require('../services/encryptionService');
+const { runMigrations, getStatus } = require('../config/migrations');
 
 const sqliteSessionRepo = require('../repositories/session/sqlite.repository');
 const sqlitePresetRepo = require('../repositories/preset/sqlite.repository');
@@ -187,6 +188,165 @@ async function checkAndRunMigration(firebaseUser) {
     }
 }
 
+/**
+ * Run database schema migrations
+ * @param {Object} db - Database connection
+ * @returns {Promise<boolean>} Success status
+ */
+async function runSchemaMigrations(db) {
+    try {
+        console.log('[Migration] Checking for database schema migrations...');
+        
+        const status = await getStatus(db);
+        
+        if (status.pendingCount > 0) {
+            console.log(`[Migration] Found ${status.pendingCount} pending schema migrations`);
+            
+            // Run pending migrations
+            await runMigrations(db);
+            
+            console.log('[Migration] ✅ All schema migrations completed successfully');
+        } else {
+            console.log('[Migration] Database schema is up to date');
+        }
+        
+        return true;
+    } catch (error) {
+        console.error('[Migration] 🔥 Schema migration failed:', error);
+        throw error;
+    }
+}
+
+/**
+ * Get migration status for both schema and data migrations
+ * @param {Object} db - Database connection
+ * @param {Object} firebaseUser - Firebase user (optional)
+ * @returns {Promise<Object>} Migration status
+ */
+async function getMigrationStatus(db, firebaseUser = null) {
+    try {
+        const schemaStatus = await getStatus(db);
+        
+        let dataMigrationStatus = { completed: true, eligible: false };
+        
+        if (firebaseUser) {
+            const localUser = sqliteUserRepo.getById(firebaseUser.uid);
+            dataMigrationStatus = {
+                completed: !localUser || localUser.has_migrated_to_firebase,
+                eligible: localUser && !localUser.has_migrated_to_firebase
+            };
+        }
+        
+        return {
+            schema: schemaStatus,
+            dataMigration: dataMigrationStatus,
+            overall: {
+                completed: schemaStatus.pendingCount === 0 && dataMigrationStatus.completed,
+                pendingOperations: schemaStatus.pendingCount + (dataMigrationStatus.eligible ? 1 : 0)
+            }
+        };
+    } catch (error) {
+        console.error('[Migration] Error getting migration status:', error);
+        return {
+            schema: { error: error.message },
+            dataMigration: { error: error.message },
+            overall: { error: error.message }
+        };
+    }
+}
+
+/**
+ * Run all necessary migrations (schema + data)
+ * @param {Object} db - Database connection
+ * @param {Object} firebaseUser - Firebase user (optional)
+ * @returns {Promise<boolean>} Success status
+ */
+async function runAllMigrations(db, firebaseUser = null) {
+    try {
+        console.log('[Migration] Starting comprehensive migration process...');
+        
+        // 1. Run schema migrations first
+        await runSchemaMigrations(db);
+        
+        // 2. Run data migration if needed and user is provided
+        if (firebaseUser) {
+            await checkAndRunMigration(firebaseUser);
+        }
+        
+        console.log('[Migration] ✅ All migrations completed successfully');
+        return true;
+    } catch (error) {
+        console.error('[Migration] 🔥 Migration process failed:', error);
+        throw error;
+    }
+}
+
+/**
+ * Validate database integrity after migrations
+ * @param {Object} db - Database connection
+ * @returns {Promise<boolean>} Validation status
+ */
+async function validateDatabaseIntegrity(db) {
+    try {
+        console.log('[Migration] Validating database integrity...');
+        
+        // Check that all required tables exist
+        const requiredTables = [
+            'users', 'sessions', 'transcripts', 'ai_messages', 'summaries',
+            'prompt_presets', 'teams', 'team_members', 'team_activity_logs',
+            'collaboration_sessions', 'team_feature_flags', 'permission_templates',
+            'schema_migrations'
+        ];
+        
+        const existingTables = await db.all(`
+            SELECT name FROM sqlite_master 
+            WHERE type='table' AND name NOT LIKE 'sqlite_%'
+        `);
+        
+        const existingTableNames = existingTables.map(t => t.name);
+        const missingTables = requiredTables.filter(table => !existingTableNames.includes(table));
+        
+        if (missingTables.length > 0) {
+            throw new Error(`Missing required tables: ${missingTables.join(', ')}`);
+        }
+        
+        // Check that indexes exist
+        const criticalIndexes = [
+            'idx_users_team_id',
+            'idx_team_members_team_id',
+            'idx_activity_logs_team_id',
+            'idx_collaboration_sessions_team_id'
+        ];
+        
+        for (const indexName of criticalIndexes) {
+            const indexExists = await db.get(`
+                SELECT name FROM sqlite_master 
+                WHERE type='index' AND name='${indexName}'
+            `);
+            
+            if (!indexExists) {
+                console.warn(`[Migration] Warning: Critical index ${indexName} not found`);
+            }
+        }
+        
+        // Check foreign key constraints are enabled
+        const fkEnabled = await db.get('PRAGMA foreign_keys');
+        if (!fkEnabled.foreign_keys) {
+            console.warn('[Migration] Warning: Foreign key constraints are not enabled');
+        }
+        
+        console.log('[Migration] ✅ Database integrity validation passed');
+        return true;
+    } catch (error) {
+        console.error('[Migration] 🔥 Database integrity validation failed:', error);
+        throw error;
+    }
+}
+
 module.exports = {
     checkAndRunMigration,
+    runSchemaMigrations,
+    getMigrationStatus,
+    runAllMigrations,
+    validateDatabaseIntegrity
 }; 

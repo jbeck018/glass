@@ -499,3 +499,119 @@ export const glassAnimations = css`
     animation: none !important;
   }
 `;
+
+/**
+ * Responsive design utilities for team features
+ * Ensures all team components work well on different screen sizes
+ */
+export const glassResponsiveStyles = css`
+  /* Mobile-first responsive design */
+  @media (max-width: 480px) {
+    .glass-container {
+      border-radius: 8px;
+      margin: 8px;
+    }
+
+    .glass-header {
+      padding: 12px;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .glass-button {
+      padding: 8px 12px;
+      font-size: 10px;
+      min-width: 60px;
+    }
+
+    /* Team-specific mobile styles */
+    .team-sidebar {
+      width: 100% !important;
+      height: auto !important;
+      position: relative !important;
+      border-radius: 8px 8px 0 0;
+    }
+
+    .team-indicator {
+      padding: 3px 6px;
+      font-size: 9px;
+    }
+
+    .team-icon {
+      width: 10px;
+      height: 10px;
+      font-size: 6px;
+    }
+
+    .notification-center {
+      width: 280px;
+      left: 50%;
+      transform: translateX(-50%);
+      right: auto;
+    }
+
+    .feature-item {
+      padding: 10px 12px;
+    }
+
+    .feature-icon {
+      width: 28px;
+      height: 28px;
+    }
+  }
+
+  /* Tablet styles */
+  @media (min-width: 481px) and (max-width: 768px) {
+    .team-sidebar {
+      width: 240px !important;
+    }
+
+    .notification-center {
+      width: 300px;
+    }
+  }
+
+  /* Desktop styles */
+  @media (min-width: 769px) {
+    .team-sidebar {
+      width: 280px;
+    }
+
+    .notification-center {
+      width: 320px;
+    }
+
+    /* Large screen optimizations */
+    @media (min-width: 1200px) {
+      .team-sidebar {
+        width: 320px;
+      }
+
+      .notification-center {
+        width: 360px;
+      }
+    }
+  }
+
+  /* High contrast mode support */
+  @media (prefers-contrast: high) {
+    .glass-container {
+      background: rgba(0, 0, 0, 0.9);
+      border: 2px solid rgba(255, 255, 255, 0.8);
+    }
+
+    .team-indicator {
+      border: 1px solid rgba(255, 255, 255, 0.8);
+    }
+  }
+
+  /* Reduce motion for accessibility */
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+`;

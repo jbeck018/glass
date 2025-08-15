@@ -1,16 +1,22 @@
 /**
- * Team Service
- * Business logic for team management, invitations, and collaboration
+ * Enhanced Team Service
+ * Comprehensive business logic for team management, invitations, collaboration, and multi-tenancy
  */
 
 const TeamRepository = require('../repositories/teamRepository');
+const { BaseRepository } = require('../../common/repositories/trailbase');
 const crypto = require('crypto');
+const authService = require('../../common/services/authService');
+const encryptionService = require('../../common/services/encryptionService');
+const tenantContextService = require('../../common/services/tenantContextService');
 
 class TeamService {
     constructor(teamRepository, userService, emailService) {
         this.teamRepo = teamRepository || new TeamRepository();
         this.userService = userService;
         this.emailService = emailService;
+        this.cache = new Map(); // Simple in-memory cache for performance
+        this.cacheTimeout = 5 * 60 * 1000; // 5 minutes
     }
 
     /**
@@ -420,6 +426,493 @@ class TeamService {
 
         console.log(`Cleaned up ${result.rowCount} expired invitations`);
         return result.rowCount;
+    }
+
+    // ========== ENHANCED TEAM MANAGEMENT FEATURES ==========
+
+    /**
+     * Get team with enhanced features and caching
+     * @param {string} teamId - Team ID
+     * @param {string} userId - User ID requesting team info
+     * @param {boolean} useCache - Whether to use cache
+     * @returns {Promise<Object>} Enhanced team details
+     */
+    async getEnhancedTeamDetails(teamId, userId, useCache = true) {
+        const cacheKey = `team:${teamId}:${userId}`;
+        
+        // Check cache first
+        if (useCache && this.cache.has(cacheKey)) {
+            const cached = this.cache.get(cacheKey);
+            if (Date.now() - cached.timestamp < this.cacheTimeout) {
+                return cached.data;
+            }
+            this.cache.delete(cacheKey);
+        }
+
+        // Verify user is team member
+        const userRole = await this.teamRepo.getUserRole(teamId, userId);
+        if (!userRole) {
+            throw new Error('Access denied: User is not a team member');
+        }
+
+        const [team, members, stats, settings, activity] = await Promise.all([
+            this.teamRepo.findById(teamId),
+            this.teamRepo.getTeamMembers(teamId),
+            this.teamRepo.getTeamStats(teamId),
+            this.getTeamSettings(teamId),
+            this.getRecentActivity(teamId, userId, { limit: 10 })
+        ]);
+
+        if (!team) {
+            throw new Error('Team not found');
+        }
+
+        const enhancedTeam = {
+            ...team,
+            members,
+            stats,
+            settings,
+            recentActivity: activity,
+            currentUserRole: userRole,
+            features: {
+                sessionSharing: settings.session_sharing_default !== 'private',
+                aiProviderSharing: settings.ai_provider_sharing,
+                knowledgeBase: settings.knowledge_base_enabled,
+                realTimeCollaboration: settings.real_time_collaboration
+            },
+            tenant: {
+                organizationId: team.organization_id || 'default',
+                isolationLevel: 'team_scoped'
+            }
+        };
+
+        // Cache the result
+        this.cache.set(cacheKey, {
+            data: enhancedTeam,
+            timestamp: Date.now()
+        });
+
+        return enhancedTeam;
+    }
+
+    /**
+     * Get team settings with defaults
+     * @param {string} teamId - Team ID
+     * @returns {Promise<Object>} Team settings
+     */
+    async getTeamSettings(teamId) {
+        const team = await this.teamRepo.findById(teamId);
+        
+        return {
+            session_sharing_default: team.settings?.session_sharing_default || 'private',
+            ai_provider_sharing: team.settings?.ai_provider_sharing !== false,
+            knowledge_base_enabled: team.settings?.knowledge_base_enabled !== false,
+            real_time_collaboration: team.settings?.real_time_collaboration !== false,
+            data_retention_days: team.settings?.data_retention_days || 90,
+            custom_branding: team.settings?.custom_branding || {},
+            ...(team.settings || {})
+        };
+    }
+
+    /**
+     * Get recent team activity with filtering
+     * @param {string} teamId - Team ID
+     * @param {string} userId - User ID requesting activity
+     * @param {Object} options - Activity options
+     * @returns {Promise<Array>} Recent activity
+     */
+    async getRecentActivity(teamId, userId, options = {}) {
+        // Verify user is team member
+        const userRole = await this.teamRepo.getUserRole(teamId, userId);
+        if (!userRole) {
+            throw new Error('Access denied: User is not a team member');
+        }
+
+        const { limit = 20, offset = 0, since, type } = options;
+        let typeFilter = '';
+        let params = [teamId, limit, offset];
+
+        if (since) {
+            typeFilter += ' AND created_at >= $4';
+            params.push(since);
+        }
+
+        if (type) {
+            typeFilter += ` AND type = $${params.length + 1}`;
+            params.push(type);
+        }
+
+        const activity = await this.teamRepo.client.query(`
+            (
+                SELECT 
+                    'session' as type,
+                    s.id as resource_id,
+                    s.title as title,
+                    u.display_name as user_name,
+                    u.id as user_id,
+                    s.created_at,
+                    'created' as action,
+                    json_build_object(
+                        'session_id', s.id,
+                        'duration', s.duration_ms,
+                        'status', s.status
+                    ) as metadata
+                FROM sessions s
+                JOIN users u ON s.created_by = u.id
+                WHERE s.team_id = $1 ${typeFilter.replace('type', "'session'")}
+            )
+            UNION ALL
+            (
+                SELECT 
+                    'knowledge' as type,
+                    k.id as resource_id,
+                    k.title as title,
+                    u.display_name as user_name,
+                    u.id as user_id,
+                    k.created_at,
+                    'created' as action,
+                    json_build_object(
+                        'entry_type', k.entry_type,
+                        'tags', k.tags,
+                        'visibility', k.visibility
+                    ) as metadata
+                FROM knowledge_entries k
+                JOIN users u ON k.created_by = u.id
+                WHERE k.team_id = $1 ${typeFilter.replace('type', "'knowledge'")}
+            )
+            UNION ALL
+            (
+                SELECT 
+                    'member' as type,
+                    tm.user_id as resource_id,
+                    u.display_name as title,
+                    invited_by.display_name as user_name,
+                    invited_by.id as user_id,
+                    tm.joined_at as created_at,
+                    'joined' as action,
+                    json_build_object(
+                        'role', tm.role,
+                        'invited_by', tm.invited_by
+                    ) as metadata
+                FROM team_members tm
+                JOIN users u ON tm.user_id = u.id
+                LEFT JOIN users invited_by ON tm.invited_by = invited_by.id
+                WHERE tm.team_id = $1 ${typeFilter.replace('created_at', 'tm.joined_at').replace('type', "'member'")}
+            )
+            ORDER BY created_at DESC
+            LIMIT $2 OFFSET $3
+        `, params);
+
+        return activity.rows.map(row => ({
+            ...row,
+            created_at: new Date(row.created_at),
+            timeAgo: this.getTimeAgo(new Date(row.created_at))
+        }));
+    }
+
+    /**
+     * Update team with validation and auditing
+     * @param {string} teamId - Team ID
+     * @param {Object} updateData - Update data
+     * @param {string} userId - User ID making changes
+     * @returns {Promise<Object>} Updated team
+     */
+    async updateTeam(teamId, updateData, userId) {
+        // Validate permissions
+        const canUpdate = await this.teamRepo.hasPermission(teamId, userId, 'team', 'admin');
+        if (!canUpdate) {
+            throw new Error('Insufficient permissions to update team');
+        }
+
+        // Validate update data
+        if (updateData.name && updateData.name.trim().length === 0) {
+            throw new Error('Team name cannot be empty');
+        }
+
+        if (updateData.name && updateData.name.length > 255) {
+            throw new Error('Team name must be 255 characters or less');
+        }
+
+        // Audit log the change
+        const auditData = {
+            team_id: teamId,
+            user_id: userId,
+            action: 'team_updated',
+            details: {
+                changes: updateData,
+                timestamp: new Date().toISOString()
+            }
+        };
+
+        const updatedTeam = await this.teamRepo.updateTeam(teamId, updateData, userId);
+        
+        // Log audit event
+        await this.logTeamActivity(auditData);
+        
+        // Clear cache
+        this.clearTeamCache(teamId);
+        
+        return updatedTeam;
+    }
+
+    /**
+     * Transfer team ownership
+     * @param {string} teamId - Team ID
+     * @param {string} currentOwnerId - Current owner user ID
+     * @param {string} newOwnerId - New owner user ID
+     * @returns {Promise<Object>} Transfer result
+     */
+    async transferOwnership(teamId, currentOwnerId, newOwnerId) {
+        // Validate current owner
+        const currentOwnerRole = await this.teamRepo.getUserRole(teamId, currentOwnerId);
+        if (!currentOwnerRole || currentOwnerRole.role !== 'admin') {
+            throw new Error('Only team admins can transfer ownership');
+        }
+
+        // Validate new owner is team member
+        const newOwnerRole = await this.teamRepo.getUserRole(teamId, newOwnerId);
+        if (!newOwnerRole) {
+            throw new Error('New owner must be a team member');
+        }
+
+        // Perform transfer in transaction
+        return await this.teamRepo.client.transaction(async (query) => {
+            // Update new owner to admin
+            await query(
+                'UPDATE team_members SET role = $1, updated_at = NOW() WHERE team_id = $2 AND user_id = $3',
+                ['admin', teamId, newOwnerId]
+            );
+
+            // Update team created_by
+            await query(
+                'UPDATE teams SET created_by = $1, updated_at = NOW() WHERE id = $2',
+                [newOwnerId, teamId]
+            );
+
+            // Log the transfer
+            await this.logTeamActivity({
+                team_id: teamId,
+                user_id: currentOwnerId,
+                action: 'ownership_transferred',
+                details: {
+                    from_user: currentOwnerId,
+                    to_user: newOwnerId,
+                    timestamp: new Date().toISOString()
+                }
+            });
+
+            return { success: true, newOwnerId };
+        });
+    }
+
+    /**
+     * Archive team (soft delete)
+     * @param {string} teamId - Team ID
+     * @param {string} userId - User ID archiving team
+     * @returns {Promise<Object>} Archive result
+     */
+    async archiveTeam(teamId, userId) {
+        // Validate permissions
+        const canArchive = await this.teamRepo.hasPermission(teamId, userId, 'team', 'admin');
+        if (!canArchive) {
+            throw new Error('Insufficient permissions to archive team');
+        }
+
+        const archivedTeam = await this.teamRepo.updateTeam(teamId, {
+            is_archived: true,
+            archived_at: new Date(),
+            archived_by: userId
+        }, userId);
+
+        // Log the archive
+        await this.logTeamActivity({
+            team_id: teamId,
+            user_id: userId,
+            action: 'team_archived',
+            details: { timestamp: new Date().toISOString() }
+        });
+
+        // Clear cache
+        this.clearTeamCache(teamId);
+
+        return archivedTeam;
+    }
+
+    /**
+     * Restore archived team
+     * @param {string} teamId - Team ID
+     * @param {string} userId - User ID restoring team
+     * @returns {Promise<Object>} Restore result
+     */
+    async restoreTeam(teamId, userId) {
+        // Validate permissions
+        const canRestore = await this.teamRepo.hasPermission(teamId, userId, 'team', 'admin');
+        if (!canRestore) {
+            throw new Error('Insufficient permissions to restore team');
+        }
+
+        const restoredTeam = await this.teamRepo.updateTeam(teamId, {
+            is_archived: false,
+            archived_at: null,
+            archived_by: null,
+            restored_at: new Date(),
+            restored_by: userId
+        }, userId);
+
+        // Log the restore
+        await this.logTeamActivity({
+            team_id: teamId,
+            user_id: userId,
+            action: 'team_restored',
+            details: { timestamp: new Date().toISOString() }
+        });
+
+        // Clear cache
+        this.clearTeamCache(teamId);
+
+        return restoredTeam;
+    }
+
+    /**
+     * Get team feature flags
+     * @param {string} teamId - Team ID
+     * @returns {Promise<Object>} Feature flags
+     */
+    async getTeamFeatureFlags(teamId) {
+        try {
+            const flags = await this.teamRepo.client.query(
+                'SELECT feature_name, is_enabled, config FROM team_feature_flags WHERE team_id = $1',
+                [teamId]
+            );
+
+            const featureFlags = {};
+            flags.rows.forEach(flag => {
+                featureFlags[flag.feature_name] = {
+                    enabled: flag.is_enabled,
+                    config: flag.config || {}
+                };
+            });
+
+            // Add default flags if not set
+            const defaultFlags = {
+                'real_time_collaboration': { enabled: true, config: {} },
+                'knowledge_base': { enabled: true, config: {} },
+                'ai_provider_sharing': { enabled: true, config: {} },
+                'session_sharing': { enabled: true, config: {} },
+                'advanced_analytics': { enabled: false, config: {} }
+            };
+
+            return { ...defaultFlags, ...featureFlags };
+        } catch (error) {
+            console.error('Failed to get team feature flags:', error);
+            return {};
+        }
+    }
+
+    /**
+     * Update team feature flag
+     * @param {string} teamId - Team ID
+     * @param {string} featureName - Feature name
+     * @param {boolean} enabled - Whether feature is enabled
+     * @param {Object} config - Feature configuration
+     * @param {string} userId - User ID making change
+     * @returns {Promise<Object>} Update result
+     */
+    async updateFeatureFlag(teamId, featureName, enabled, config = {}, userId) {
+        // Validate permissions
+        const canUpdate = await this.teamRepo.hasPermission(teamId, userId, 'team', 'admin');
+        if (!canUpdate) {
+            throw new Error('Insufficient permissions to update feature flags');
+        }
+
+        await this.teamRepo.client.query(`
+            INSERT INTO team_feature_flags (team_id, feature_name, is_enabled, config, updated_by, updated_at)
+            VALUES ($1, $2, $3, $4, $5, NOW())
+            ON CONFLICT (team_id, feature_name)
+            DO UPDATE SET
+                is_enabled = EXCLUDED.is_enabled,
+                config = EXCLUDED.config,
+                updated_by = EXCLUDED.updated_by,
+                updated_at = NOW()
+        `, [teamId, featureName, enabled, JSON.stringify(config), userId]);
+
+        // Log the change
+        await this.logTeamActivity({
+            team_id: teamId,
+            user_id: userId,
+            action: 'feature_flag_updated',
+            details: {
+                feature: featureName,
+                enabled,
+                config,
+                timestamp: new Date().toISOString()
+            }
+        });
+
+        return { success: true, feature: featureName, enabled, config };
+    }
+
+    // ========== UTILITY METHODS ==========
+
+    /**
+     * Log team activity for audit trail
+     * @param {Object} activityData - Activity data
+     * @private
+     */
+    async logTeamActivity(activityData) {
+        try {
+            await this.teamRepo.client.query(`
+                INSERT INTO team_activity_logs (id, team_id, user_id, action, details, created_at)
+                VALUES ($1, $2, $3, $4, $5, NOW())
+            `, [
+                crypto.randomUUID(),
+                activityData.team_id,
+                activityData.user_id,
+                activityData.action,
+                JSON.stringify(activityData.details)
+            ]);
+        } catch (error) {
+            console.error('Failed to log team activity:', error);
+        }
+    }
+
+    /**
+     * Clear team cache
+     * @param {string} teamId - Team ID
+     * @private
+     */
+    clearTeamCache(teamId) {
+        const keysToDelete = [];
+        for (const key of this.cache.keys()) {
+            if (key.startsWith(`team:${teamId}`)) {
+                keysToDelete.push(key);
+            }
+        }
+        keysToDelete.forEach(key => this.cache.delete(key));
+    }
+
+    /**
+     * Get relative time string
+     * @param {Date} date - Date to compare
+     * @returns {string} Relative time string
+     * @private
+     */
+    getTimeAgo(date) {
+        const now = new Date();
+        const diffMs = now - date;
+        const diffMins = Math.floor(diffMs / 60000);
+        const diffHours = Math.floor(diffMins / 60);
+        const diffDays = Math.floor(diffHours / 24);
+
+        if (diffMins < 1) return 'just now';
+        if (diffMins === 1) return '1 minute ago';
+        if (diffMins < 60) return `${diffMins} minutes ago`;
+        if (diffHours === 1) return '1 hour ago';
+        if (diffHours < 24) return `${diffHours} hours ago`;
+        if (diffDays === 1) return '1 day ago';
+        if (diffDays < 7) return `${diffDays} days ago`;
+        
+        return date.toLocaleDateString();
     }
 }
 

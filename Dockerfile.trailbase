@@ -1,0 +1,99 @@
+# Dockerfile.trailbase - Optimized TrailBase deployment for Fly.io
+# Multi-stage build for minimal image size
+
+# Stage 1: TrailBase Binary
+FROM ubuntu:22.04 AS trailbase-builder
+
+# Install dependencies for TrailBase
+RUN apt-get update && apt-get install -y \
+    curl \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Download and install TrailBase
+RUN curl -sSL https://trailbase.io/install.sh | bash && \
+    mv /usr/local/bin/trail /usr/local/bin/trail
+
+# Stage 2: Node.js Builder  
+FROM node:20-alpine AS node-builder
+
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+COPY mindstream_web/package*.json ./mindstream_web/
+
+# Install dependencies with production optimizations
+RUN npm ci --production=false && \
+    cd mindstream_web && \
+    npm ci --production=false
+
+# Copy application code
+COPY . .
+
+# Build the application
+RUN npm run build:renderer && \
+    cd mindstream_web && \
+    npm run build && \
+    cd .. && \
+    npm prune --production && \
+    cd mindstream_web && \
+    npm prune --production
+
+# Stage 3: Final Production Image
+FROM ubuntu:22.04
+
+# Install runtime dependencies
+RUN apt-get update && apt-get install -y \
+    ca-certificates \
+    curl \
+    sqlite3 \
+    nodejs \
+    npm \
+    tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install -g pm2
+
+# Create app user
+RUN useradd -m -u 1001 appuser && \
+    mkdir -p /data /app /litefs && \
+    chown -R appuser:appuser /data /app /litefs
+
+# Copy TrailBase binary from builder
+COPY --from=trailbase-builder /usr/local/bin/trail /usr/local/bin/trail
+
+# Copy Node.js application from builder
+COPY --from=node-builder --chown=appuser:appuser /app /app
+
+# Copy deployment scripts
+COPY --chown=appuser:appuser scripts/deploy/ /app/scripts/
+
+# Make scripts executable
+RUN chmod +x /app/scripts/*.sh
+
+# Copy TrailBase configuration
+COPY --chown=appuser:appuser trailbase.config /app/trailbase.config
+
+# Install LiteFS for multi-region replication
+RUN curl -L https://github.com/superfly/litefs/releases/latest/download/litefs-linux-amd64.tar.gz | tar -xz -C /usr/local/bin
+
+# Create LiteFS configuration
+COPY --chown=appuser:appuser litefs.yml /etc/litefs.yml
+
+WORKDIR /app
+
+# Switch to non-root user
+USER appuser
+
+# Expose ports
+EXPOSE 8080 8081 9090 20202
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -f http://localhost:8080/_/health || exit 1
+
+# Use tini for proper signal handling
+ENTRYPOINT ["/usr/bin/tini", "--"]
+
+# Start with LiteFS wrapper for replication
+CMD ["litefs", "mount", "-config", "/etc/litefs.yml"]

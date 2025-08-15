@@ -14,6 +14,15 @@ export class AskView extends LitElement {
         headerText: { type: String },
         headerAnimating: { type: Boolean },
         isStreaming: { type: Boolean },
+        teamMode: { type: Boolean },
+        currentTeam: { type: Object },
+        teamKnowledgeBase: { type: Array },
+        collaborators: { type: Array },
+        teamSuggestions: { type: Array },
+        isTeamSearching: { type: Boolean },
+        hasTeamContext: { type: Boolean },
+        sessionSharing: { type: Boolean },
+        knowledgeSearchResults: { type: Array },
     };
 
     static styles = css`
@@ -709,6 +718,461 @@ export class AskView extends LitElement {
         .header-clear-btn:hover .icon-box {
             background-color: rgba(255,255,255,0.18);
         }
+
+        /* Team context indicator */
+        .team-context {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 8px;
+            background: rgba(0, 122, 255, 0.1);
+            border: 1px solid rgba(0, 122, 255, 0.2);
+            border-radius: 4px;
+            font-size: 10px;
+            color: rgba(255, 255, 255, 0.8);
+            margin-right: 8px;
+        }
+
+        .team-icon-small {
+            width: 12px;
+            height: 12px;
+            border-radius: 2px;
+            background: rgba(0, 122, 255, 0.6);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 7px;
+            font-weight: 600;
+            color: white;
+        }
+
+        .team-share-button, .team-note-button, .team-insight-button {
+            background: rgba(0, 122, 255, 0.1);
+            border: 1px solid rgba(0, 122, 255, 0.3);
+            border-radius: 3px;
+            padding: 4px 8px;
+            color: rgba(0, 122, 255, 0.9);
+            font-size: 10px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            margin-left: 4px;
+        }
+
+        .team-share-button:hover, .team-note-button:hover, .team-insight-button:hover {
+            background: rgba(0, 122, 255, 0.2);
+            border-color: rgba(0, 122, 255, 0.5);
+        }
+
+        .team-note-button {
+            background: rgba(255, 193, 7, 0.1);
+            border-color: rgba(255, 193, 7, 0.3);
+            color: rgba(255, 193, 7, 0.9);
+        }
+
+        .team-note-button:hover {
+            background: rgba(255, 193, 7, 0.2);
+            border-color: rgba(255, 193, 7, 0.5);
+        }
+
+        .team-insight-button {
+            background: rgba(138, 43, 226, 0.1);
+            border-color: rgba(138, 43, 226, 0.3);
+            color: rgba(138, 43, 226, 0.9);
+        }
+
+        .team-insight-button:hover {
+            background: rgba(138, 43, 226, 0.2);
+            border-color: rgba(138, 43, 226, 0.5);
+        }
+
+        /* Team knowledge base integration */
+        .team-knowledge-panel {
+            background: rgba(0, 0, 0, 0.1);
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 12px 16px;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.8);
+            max-height: 120px;
+            overflow-y: auto;
+        }
+
+        .knowledge-search-input {
+            width: 100%;
+            padding: 6px 10px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+            color: white;
+            font-size: 11px;
+            margin-bottom: 8px;
+        }
+
+        .knowledge-search-input::placeholder {
+            color: rgba(255, 255, 255, 0.5);
+        }
+
+        .knowledge-results {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .knowledge-item {
+            padding: 6px 8px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 3px;
+            cursor: pointer;
+            transition: background 0.15s ease;
+            border-left: 2px solid rgba(0, 122, 255, 0.3);
+        }
+
+        .knowledge-item:hover {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .knowledge-item-title {
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.9);
+            font-size: 11px;
+            margin-bottom: 2px;
+        }
+
+        .knowledge-item-summary {
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 10px;
+            line-height: 1.3;
+        }
+
+        .team-suggestions {
+            background: rgba(0, 122, 255, 0.05);
+            border: 1px solid rgba(0, 122, 255, 0.2);
+            border-radius: 6px;
+            padding: 8px 12px;
+            margin-bottom: 8px;
+            font-size: 11px;
+        }
+
+        .suggestion-header {
+            color: rgba(0, 122, 255, 0.9);
+            font-weight: 500;
+            margin-bottom: 6px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .suggestion-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+
+        .suggestion-tag {
+            background: rgba(0, 122, 255, 0.2);
+            color: rgba(0, 122, 255, 0.9);
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 10px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .suggestion-tag:hover {
+            background: rgba(0, 122, 255, 0.3);
+            transform: translateY(-1px);
+        }
+
+        /* Collaboration indicators */
+        .collaboration-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 16px;
+            background: rgba(0, 122, 255, 0.05);
+            border-bottom: 1px solid rgba(0, 122, 255, 0.1);
+            font-size: 10px;
+        }
+
+        .collaboration-status {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            color: rgba(0, 122, 255, 0.8);
+        }
+
+        .collaboration-indicator {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: rgba(0, 122, 255, 0.6);
+            animation: pulse 2s infinite;
+        }
+
+        .collaborators-list {
+            display: flex;
+            gap: 4px;
+            align-items: center;
+        }
+
+        .collaborator-avatar {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 8px;
+            color: white;
+            font-weight: 600;
+        }
+
+        .typing-indicator {
+            color: rgba(255, 255, 255, 0.6);
+            font-style: italic;
+            animation: fade 1.5s infinite;
+        }
+
+        @keyframes fade {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+
+        /* Team context enhancement */
+        .team-context-enhanced {
+            background: linear-gradient(45deg, rgba(0, 122, 255, 0.1), rgba(0, 122, 255, 0.05));
+            border: 1px solid rgba(0, 122, 255, 0.3);
+            border-radius: 4px;
+            padding: 4px 8px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 10px;
+            color: rgba(255, 255, 255, 0.9);
+            margin-right: 8px;
+        }
+
+        .team-context-enhanced .team-icon-small {
+            background: rgba(0, 122, 255, 0.8);
+        }
+
+        .team-knowledge-count {
+            background: rgba(0, 122, 255, 0.3);
+            color: white;
+            padding: 1px 4px;
+            border-radius: 2px;
+            font-size: 8px;
+            font-weight: 600;
+        }
+
+        /* Loading states */
+        .team-searching {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 10px;
+            padding: 8px 12px;
+        }
+
+        .search-spinner {
+            width: 12px;
+            height: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-top: 1px solid rgba(0, 122, 255, 0.6);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Team tabs */
+        .team-nav-tabs {
+            display: flex;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            margin-bottom: 8px;
+        }
+
+        .tab-button {
+            background: transparent;
+            border: none;
+            color: rgba(255, 255, 255, 0.6);
+            padding: 6px 12px;
+            font-size: 10px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            border-bottom: 2px solid transparent;
+        }
+
+        .tab-button.active {
+            color: rgba(0, 122, 255, 0.9);
+            border-bottom-color: rgba(0, 122, 255, 0.6);
+        }
+
+        .tab-button:hover {
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        .tab-content {
+            min-height: 100px;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+
+        .tab-content.hidden {
+            display: none;
+        }
+
+        /* Team notes */
+        .team-note-item {
+            padding: 8px;
+            background: rgba(255, 193, 7, 0.05);
+            border-radius: 4px;
+            margin-bottom: 6px;
+            border-left: 3px solid rgba(255, 193, 7, 0.3);
+        }
+
+        .note-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 4px;
+        }
+
+        .note-author {
+            font-weight: 500;
+            color: rgba(255, 193, 7, 0.9);
+            font-size: 10px;
+        }
+
+        .note-time {
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 9px;
+        }
+
+        .note-content {
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 11px;
+            line-height: 1.4;
+        }
+
+        .note-context {
+            margin-top: 4px;
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 9px;
+            font-style: italic;
+        }
+
+        /* Shared sessions */
+        .session-item {
+            padding: 8px;
+            background: rgba(40, 167, 69, 0.05);
+            border-radius: 4px;
+            margin-bottom: 6px;
+            border-left: 3px solid rgba(40, 167, 69, 0.3);
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+
+        .session-item:hover {
+            background: rgba(40, 167, 69, 0.1);
+        }
+
+        .session-title {
+            font-weight: 500;
+            color: rgba(40, 167, 69, 0.9);
+            font-size: 11px;
+            margin-bottom: 2px;
+        }
+
+        .session-meta {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+        }
+
+        .session-author {
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 9px;
+        }
+
+        .session-time {
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 9px;
+        }
+
+        .session-preview {
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 10px;
+            line-height: 1.3;
+        }
+
+        /* Team insights */
+        .insight-item {
+            padding: 8px;
+            background: rgba(138, 43, 226, 0.05);
+            border-radius: 4px;
+            margin-bottom: 6px;
+            border-left: 3px solid rgba(138, 43, 226, 0.3);
+        }
+
+        .insight-type {
+            font-weight: 500;
+            color: rgba(138, 43, 226, 0.9);
+            font-size: 10px;
+            margin-bottom: 4px;
+        }
+
+        .insight-content {
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 11px;
+            line-height: 1.4;
+            margin-bottom: 4px;
+        }
+
+        .insight-confidence {
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 9px;
+        }
+
+        /* Enhanced knowledge items */
+        .knowledge-item-tags {
+            display: flex;
+            gap: 4px;
+            margin-top: 4px;
+        }
+
+        .tag {
+            background: rgba(0, 122, 255, 0.2);
+            color: rgba(0, 122, 255, 0.9);
+            padding: 1px 4px;
+            border-radius: 2px;
+            font-size: 8px;
+        }
+
+        .relevance-score {
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 9px;
+            margin-top: 2px;
+        }
+
+        .empty-state button {
+            background: rgba(0, 122, 255, 0.1);
+            border: 1px solid rgba(0, 122, 255, 0.3);
+            color: rgba(0, 122, 255, 0.9);
+            padding: 4px 8px;
+            border-radius: 3px;
+            font-size: 10px;
+            cursor: pointer;
+            margin-top: 4px;
+        }
+
+        .empty-state button:hover {
+            background: rgba(0, 122, 255, 0.2);
+        }
     `;
 
     constructor() {
@@ -721,6 +1185,19 @@ export class AskView extends LitElement {
         this.headerText = 'AI Response';
         this.headerAnimating = false;
         this.isStreaming = false;
+        this.teamMode = false;
+        this.currentTeam = null;
+        this.teamKnowledgeBase = [];
+        this.collaborators = [];
+        this.teamSuggestions = [];
+        this.isTeamSearching = false;
+        this.hasTeamContext = false;
+        this.sessionSharing = false;
+        this.knowledgeSearchResults = [];
+        this.teamNotes = [];
+        this.sharedSessions = [];
+        this.teamInsights = [];
+        this.collaborativeAnnotations = [];
 
         this.marked = null;
         this.hljs = null;
@@ -740,6 +1217,13 @@ export class AskView extends LitElement {
         this.handleScroll = this.handleScroll.bind(this);
         this.handleCloseAskWindow = this.handleCloseAskWindow.bind(this);
         this.handleCloseIfNoContent = this.handleCloseIfNoContent.bind(this);
+        this.handleTeamKnowledgeSearch = this.handleTeamKnowledgeSearch.bind(this);
+        this.handleSuggestionClick = this.handleSuggestionClick.bind(this);
+        this.handleKnowledgeItemClick = this.handleKnowledgeItemClick.bind(this);
+        this.loadTeamContext = this.loadTeamContext.bind(this);
+        this.handleAddTeamNote = this.handleAddTeamNote.bind(this);
+        this.handleViewSharedSessions = this.handleViewSharedSessions.bind(this);
+        this.handleTeamInsightRequest = this.handleTeamInsightRequest.bind(this);
 
         this.loadLibraries();
 
@@ -791,9 +1275,16 @@ export class AskView extends LitElement {
                 this.currentQuestion = newState.currentQuestion;
                 this.isLoading       = newState.isLoading;
                 this.isStreaming     = newState.isStreaming;
+                this.teamMode        = newState.teamMode || false;
+                this.currentTeam     = newState.currentTeam || null;
               
                 const wasHidden = !this.showTextInput;
                 this.showTextInput = newState.showTextInput;
+
+                // Load team context if in team mode
+                if (this.teamMode && this.currentTeam && !this.hasTeamContext) {
+                    this.loadTeamContext();
+                }
               
                 if (newState.showTextInput) {
                   if (wasHidden) {
@@ -803,6 +1294,37 @@ export class AskView extends LitElement {
                   }
                 }
               });
+
+            // Team collaboration events
+            window.api.teamView?.onCollaboratorJoined?.((event, data) => {
+                this.collaborators = data.collaborators;
+                this.requestUpdate();
+            });
+
+            window.api.teamView?.onTeamNotesUpdated?.((event, data) => {
+                this.teamNotes = data.notes;
+                this.requestUpdate();
+            });
+
+            window.api.teamView?.onSharedSessionsUpdated?.((event, data) => {
+                this.sharedSessions = data.sessions;
+                this.requestUpdate();
+            });
+
+            window.api.teamView?.onTeamInsightsUpdated?.((event, data) => {
+                this.teamInsights = data.insights;
+                this.requestUpdate();
+            });
+
+            window.api.teamView?.onKnowledgeUpdated?.((event, data) => {
+                this.teamKnowledgeBase = data.knowledgeBase;
+                this.requestUpdate();
+            });
+
+            window.api.teamView?.onTeamSuggestions?.((event, data) => {
+                this.teamSuggestions = data.suggestions;
+                this.requestUpdate();
+            });
             console.log('AskView: IPC 이벤트 리스너 등록 완료');
         }
     }
@@ -1313,6 +1835,11 @@ export class AskView extends LitElement {
         if (changedProperties.has('showTextInput') && this.showTextInput) {
             this.focusTextInput();
         }
+
+        // Initialize team tabs when team mode changes
+        if (changedProperties.has('teamMode') && this.teamMode) {
+            this.initializeTeamTabs();
+        }
     }
 
     firstUpdated() {
@@ -1324,6 +1851,296 @@ export class AskView extends LitElement {
         if (!question) return '';
         if (question.length <= maxLength) return question;
         return question.substring(0, maxLength) + '...';
+    }
+
+    getTeamInitials(teamName) {
+        if (!teamName) return 'T';
+        const words = teamName.trim().split(/\s+/);
+        if (words.length >= 2) {
+            return (words[0][0] + words[1][0]).toUpperCase();
+        }
+        return teamName.substring(0, 2).toUpperCase();
+    }
+
+    getInitials(name) {
+        if (!name) return '?';
+        const words = name.trim().split(/\s+/);
+        if (words.length >= 2) {
+            return (words[0][0] + words[1][0]).toUpperCase();
+        }
+        return name.substring(0, 1).toUpperCase();
+    }
+
+    async handleShareWithTeam() {
+        if (!this.teamMode || !this.currentTeam || !this.currentResponse) return;
+
+        try {
+            if (window.api && window.api.teamView) {
+                await window.api.teamView.shareConversation({
+                    question: this.currentQuestion,
+                    response: this.currentResponse,
+                    teamId: this.currentTeam.id,
+                    knowledgeContext: this.getRelevantKnowledgeContext()
+                });
+                
+                // Show feedback
+                console.log('Conversation shared with team');
+                
+                // Update team knowledge base with this conversation
+                this.updateTeamKnowledge({
+                    question: this.currentQuestion,
+                    response: this.currentResponse,
+                    timestamp: new Date()
+                });
+            }
+        } catch (error) {
+            console.error('Failed to share with team:', error);
+        }
+    }
+
+    async loadTeamContext() {
+        if (!this.teamMode || !this.currentTeam) return;
+
+        try {
+            this.hasTeamContext = true;
+            
+            // Load team knowledge base
+            if (window.api && window.api.teamView) {
+                const [knowledgeData, suggestions, notes, sessions, insights] = await Promise.all([
+                    window.api.teamView.getTeamKnowledge({
+                        teamId: this.currentTeam.id,
+                        limit: 10
+                    }),
+                    window.api.teamView.getTeamSuggestions({
+                        teamId: this.currentTeam.id,
+                        context: 'ask'
+                    }),
+                    window.api.teamView.getTeamNotes({
+                        teamId: this.currentTeam.id,
+                        context: 'ask',
+                        limit: 5
+                    }),
+                    window.api.teamView.getSharedSessions({
+                        teamId: this.currentTeam.id,
+                        type: 'ask',
+                        limit: 5
+                    }),
+                    window.api.teamView.getTeamInsights({
+                        teamId: this.currentTeam.id,
+                        context: 'ask'
+                    })
+                ]);
+                
+                this.teamKnowledgeBase = knowledgeData.items || [];
+                this.teamSuggestions = suggestions.items || [];
+                this.teamNotes = notes.items || [];
+                this.sharedSessions = sessions.items || [];
+                this.teamInsights = insights.items || [];
+                
+                this.requestUpdate();
+            }
+        } catch (error) {
+            console.error('Failed to load team context:', error);
+        }
+    }
+
+    async handleTeamKnowledgeSearch(event) {
+        const query = event.target.value.trim();
+        if (!query || query.length < 2 || !this.teamMode) {
+            this.knowledgeSearchResults = [];
+            this.requestUpdate();
+            return;
+        }
+
+        this.isTeamSearching = true;
+        this.requestUpdate();
+
+        try {
+            if (window.api && window.api.teamView) {
+                const results = await window.api.teamView.searchTeamKnowledge({
+                    teamId: this.currentTeam.id,
+                    query,
+                    limit: 5
+                });
+                this.knowledgeSearchResults = results.items || [];
+            }
+        } catch (error) {
+            console.error('Failed to search team knowledge:', error);
+            this.knowledgeSearchResults = [];
+        } finally {
+            this.isTeamSearching = false;
+            this.requestUpdate();
+        }
+    }
+
+    handleSuggestionClick(suggestion) {
+        const textInput = this.shadowRoot?.getElementById('textInput');
+        if (textInput) {
+            textInput.value = suggestion;
+            textInput.focus();
+        }
+    }
+
+    handleKnowledgeItemClick(item) {
+        const textInput = this.shadowRoot?.getElementById('textInput');
+        if (textInput) {
+            const currentValue = textInput.value;
+            const contextPrompt = `Based on team knowledge "${item.title}": ${item.summary}\n\nMy question: ${currentValue}`;
+            textInput.value = contextPrompt;
+            textInput.focus();
+        }
+    }
+
+    handleViewSession(session) {
+        if (window.api && window.api.teamView) {
+            window.api.teamView.openSession({
+                sessionId: session.id,
+                teamId: this.currentTeam.id
+            });
+        }
+    }
+
+    initializeTeamTabs() {
+        this.updateComplete.then(() => {
+            const tabs = this.shadowRoot.querySelectorAll('.tab-button');
+            const contents = this.shadowRoot.querySelectorAll('.tab-content');
+            
+            tabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    const targetTab = tab.dataset.tab;
+                    
+                    // Update active tab
+                    tabs.forEach(t => t.classList.remove('active'));
+                    tab.classList.add('active');
+                    
+                    // Show corresponding content
+                    contents.forEach(content => {
+                        if (content.dataset.tab === targetTab) {
+                            content.classList.remove('hidden');
+                        } else {
+                            content.classList.add('hidden');
+                        }
+                    });
+                });
+            });
+        });
+    }
+
+    getRelevantKnowledgeContext() {
+        // Extract relevant knowledge items that might have influenced the response
+        return this.teamKnowledgeBase.slice(0, 3).map(item => ({
+            id: item.id,
+            title: item.title,
+            relevance: 'high' // This would be calculated based on semantic similarity
+        }));
+    }
+
+    updateTeamKnowledge(conversationData) {
+        // Add this conversation to the team knowledge base
+        const knowledgeItem = {
+            id: crypto.randomUUID?.() || `knowledge_${Date.now()}`,
+            title: conversationData.question.substring(0, 50) + '...',
+            summary: conversationData.response.substring(0, 150) + '...',
+            type: 'conversation',
+            timestamp: conversationData.timestamp,
+            source: 'ask_session',
+            tags: this.extractTags(conversationData.question),
+            relevanceScore: this.calculateRelevance(conversationData)
+        };
+        
+        this.teamKnowledgeBase.unshift(knowledgeItem);
+        this.requestUpdate();
+    }
+
+    extractTags(question) {
+        // Simple tag extraction from question content
+        const commonTags = ['bug', 'feature', 'help', 'tutorial', 'api', 'ui', 'performance', 'security'];
+        const questionLower = question.toLowerCase();
+        return commonTags.filter(tag => questionLower.includes(tag));
+    }
+
+    calculateRelevance(conversationData) {
+        // Simple relevance calculation based on question complexity and response length
+        const questionLength = conversationData.question.length;
+        const responseLength = conversationData.response.length;
+        const hasCodeBlocks = conversationData.response.includes('```');
+        
+        let score = Math.min(questionLength / 100, 1) * 0.3;
+        score += Math.min(responseLength / 1000, 1) * 0.5;
+        if (hasCodeBlocks) score += 0.2;
+        
+        return Math.round(score * 100);
+    }
+
+    async handleAddTeamNote() {
+        if (!this.teamMode || !this.currentTeam || !this.currentResponse) return;
+
+        const noteContent = prompt('Add a note about this conversation:');
+        if (!noteContent) return;
+
+        try {
+            if (window.api && window.api.teamView) {
+                await window.api.teamView.addTeamNote({
+                    teamId: this.currentTeam.id,
+                    content: noteContent,
+                    context: {
+                        question: this.currentQuestion,
+                        response: this.currentResponse,
+                        sessionId: this.sessionId
+                    },
+                    type: 'conversation_note'
+                });
+                
+                // Refresh team notes
+                await this.loadTeamContext();
+            }
+        } catch (error) {
+            console.error('Failed to add team note:', error);
+        }
+    }
+
+    async handleViewSharedSessions() {
+        if (!this.teamMode || !this.currentTeam) return;
+
+        try {
+            if (window.api && window.api.teamView) {
+                const sessions = await window.api.teamView.getSharedSessions({
+                    teamId: this.currentTeam.id,
+                    type: 'ask',
+                    limit: 20
+                });
+                
+                // Open shared sessions view
+                window.api.teamView.openSharedSessionsView({
+                    teamId: this.currentTeam.id,
+                    sessions: sessions.items
+                });
+            }
+        } catch (error) {
+            console.error('Failed to view shared sessions:', error);
+        }
+    }
+
+    async handleTeamInsightRequest() {
+        if (!this.teamMode || !this.currentTeam) return;
+
+        try {
+            if (window.api && window.api.teamView) {
+                const insights = await window.api.teamView.generateTeamInsights({
+                    teamId: this.currentTeam.id,
+                    context: {
+                        currentQuestion: this.currentQuestion,
+                        currentResponse: this.currentResponse,
+                        knowledgeBase: this.teamKnowledgeBase
+                    }
+                });
+                
+                this.teamInsights = insights.items || [];
+                this.requestUpdate();
+            }
+        } catch (error) {
+            console.error('Failed to generate team insights:', error);
+        }
     }
 
 
@@ -1346,8 +2163,28 @@ export class AskView extends LitElement {
                         <span class="response-label">${headerText}</span>
                     </div>
                     <div class="header-right">
+                        ${this.teamMode && this.currentTeam ? html`
+                            <div class="team-context-enhanced" title="Team context: ${this.currentTeam.name}">
+                                <div class="team-icon-small">${this.getTeamInitials(this.currentTeam.name)}</div>
+                                <span>${this.currentTeam.name}</span>
+                                ${this.teamKnowledgeBase.length > 0 ? html`
+                                    <div class="team-knowledge-count">${this.teamKnowledgeBase.length}</div>
+                                ` : ''}
+                            </div>
+                        ` : ''}
                         <span class="question-text">${this.getTruncatedQuestion(this.currentQuestion)}</span>
                         <div class="header-controls">
+                            ${this.teamMode && this.currentTeam && this.currentResponse ? html`
+                                <button class="team-share-button" @click=${this.handleShareWithTeam} title="Share with team">
+                                    Share
+                                </button>
+                                <button class="team-note-button" @click=${this.handleAddTeamNote} title="Add team note">
+                                    Note
+                                </button>
+                                <button class="team-insight-button" @click=${this.handleTeamInsightRequest} title="Get team insights">
+                                    Insights
+                                </button>
+                            ` : ''}
                             <button class="copy-button ${this.copyState === 'copied' ? 'copied' : ''}" @click=${this.handleCopy}>
                                 <svg class="copy-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
@@ -1380,12 +2217,149 @@ export class AskView extends LitElement {
                     <!-- Content is dynamically generated in updateResponseContent() -->
                 </div>
 
+                <!-- Team Collaboration Bar -->
+                ${this.teamMode && this.collaborators.length > 0 ? html`
+                    <div class="collaboration-bar">
+                        <div class="collaboration-status">
+                            <div class="collaboration-indicator"></div>
+                            <span>Live collaboration</span>
+                        </div>
+                        <div class="collaborators-list">
+                            ${this.collaborators.map(collaborator => html`
+                                <div class="collaborator-avatar" title="${collaborator.name}">
+                                    ${this.getInitials(collaborator.name)}
+                                </div>
+                            `)}
+                        </div>
+                        ${this.collaborators.some(c => c.typing) ? html`
+                            <div class="typing-indicator">Someone is typing...</div>
+                        ` : ''}
+                    </div>
+                ` : ''}
+
+                <!-- Team Knowledge Panel -->
+                ${this.teamMode && this.showTextInput ? html`
+                    <div class="team-knowledge-panel">
+                        ${this.teamSuggestions.length > 0 ? html`
+                            <div class="team-suggestions">
+                                <div class="suggestion-header">
+                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                        <circle cx="12" cy="12" r="3"/>
+                                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1 1.51V6a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V12a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                                    </svg>
+                                    Team Suggestions
+                                </div>
+                                <div class="suggestion-list">
+                                    ${this.teamSuggestions.map(suggestion => html`
+                                        <span class="suggestion-tag" @click=${() => this.handleSuggestionClick(suggestion)}>
+                                            ${suggestion}
+                                        </span>
+                                    `)}
+                                </div>
+                            </div>
+                        ` : ''}
+                        
+                        <!-- Team Navigation Tabs -->
+                        <div class="team-nav-tabs">
+                            <button class="tab-button active" data-tab="knowledge">Knowledge</button>
+                            <button class="tab-button" data-tab="notes">Notes (${this.teamNotes.length})</button>
+                            <button class="tab-button" data-tab="sessions">Sessions (${this.sharedSessions.length})</button>
+                            <button class="tab-button" data-tab="insights">Insights</button>
+                        </div>
+                        
+                        <input
+                            type="text"
+                            class="knowledge-search-input"
+                            placeholder="Search team knowledge..."
+                            @input=${this.handleTeamKnowledgeSearch}
+                        />
+                        
+                        ${this.isTeamSearching ? html`
+                            <div class="team-searching">
+                                <div class="search-spinner"></div>
+                                <span>Searching team knowledge...</span>
+                            </div>
+                        ` : ''}
+                        
+                        <!-- Knowledge Tab Content -->
+                        <div class="knowledge-results tab-content" data-tab="knowledge">
+                            ${(this.knowledgeSearchResults.length > 0 ? this.knowledgeSearchResults : this.teamKnowledgeBase.slice(0, 3)).map(item => html`
+                                <div class="knowledge-item" @click=${() => this.handleKnowledgeItemClick(item)}>
+                                    <div class="knowledge-item-title">${item.title}</div>
+                                    <div class="knowledge-item-summary">${item.summary}</div>
+                                    ${item.tags && item.tags.length > 0 ? html`
+                                        <div class="knowledge-item-tags">
+                                            ${item.tags.map(tag => html`<span class="tag">${tag}</span>`)}
+                                        </div>
+                                    ` : ''}
+                                    ${item.relevanceScore ? html`
+                                        <div class="relevance-score">Relevance: ${item.relevanceScore}%</div>
+                                    ` : ''}
+                                </div>
+                            `)}
+                        </div>
+                        
+                        <!-- Team Notes Tab Content -->
+                        <div class="team-notes tab-content hidden" data-tab="notes">
+                            ${this.teamNotes.length > 0 ? this.teamNotes.map(note => html`
+                                <div class="team-note-item">
+                                    <div class="note-header">
+                                        <span class="note-author">${note.author}</span>
+                                        <span class="note-time">${note.timeAgo}</span>
+                                    </div>
+                                    <div class="note-content">${note.content}</div>
+                                    ${note.context ? html`
+                                        <div class="note-context">Re: ${note.context.question?.substring(0, 50)}...</div>
+                                    ` : ''}
+                                </div>
+                            `) : html`
+                                <div class="empty-state">No team notes yet. Add one to get started!</div>
+                            `}
+                        </div>
+                        
+                        <!-- Shared Sessions Tab Content -->
+                        <div class="shared-sessions tab-content hidden" data-tab="sessions">
+                            ${this.sharedSessions.length > 0 ? this.sharedSessions.map(session => html`
+                                <div class="session-item" @click=${() => this.handleViewSession(session)}>
+                                    <div class="session-title">${session.title || 'Untitled Session'}</div>
+                                    <div class="session-meta">
+                                        <span class="session-author">${session.author}</span>
+                                        <span class="session-time">${session.timeAgo}</span>
+                                    </div>
+                                    <div class="session-preview">${session.preview}</div>
+                                </div>
+                            `) : html`
+                                <div class="empty-state">
+                                    No shared sessions yet. 
+                                    <button @click=${this.handleViewSharedSessions}>Browse all</button>
+                                </div>
+                            `}
+                        </div>
+                        
+                        <!-- Team Insights Tab Content -->
+                        <div class="team-insights tab-content hidden" data-tab="insights">
+                            ${this.teamInsights.length > 0 ? this.teamInsights.map(insight => html`
+                                <div class="insight-item">
+                                    <div class="insight-type">${insight.type}</div>
+                                    <div class="insight-content">${insight.content}</div>
+                                    <div class="insight-confidence">Confidence: ${insight.confidence}%</div>
+                                </div>
+                            `) : html`
+                                <div class="empty-state">
+                                    No team insights available. 
+                                    <button @click=${this.handleTeamInsightRequest}>Generate insights</button>
+                                </div>
+                            `}
+                        </div>
+                    </div>
+                ` : ''}
+
                 <!-- Text Input Container -->
                 <div class="text-input-container ${!hasResponse ? 'no-response' : ''} ${!this.showTextInput ? 'hidden' : ''}">
                     <input
                         type="text"
                         id="textInput"
-                        placeholder="Ask about your screen or audio"
+                        placeholder="${this.teamMode ? 'Ask about your screen or audio (team context enabled)' : 'Ask about your screen or audio'}"
                         @keydown=${this.handleTextKeydown}
                         @focus=${this.handleInputFocus}
                     />

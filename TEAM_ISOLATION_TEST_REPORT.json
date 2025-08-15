@@ -1,0 +1,143 @@
+{
+  "timestamp": "2025-08-15T03:03:20.693Z",
+  "summary": {
+    "total_tests": 21,
+    "passed": 20,
+    "failed": 1,
+    "success_rate": 95.23809523809523
+  },
+  "categories": {
+    "isolation": {
+      "passed": 7,
+      "failed": 0,
+      "tests": [
+        {
+          "name": "Team 1 member count",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.691Z"
+        },
+        {
+          "name": "Team 2 member count",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.692Z"
+        },
+        {
+          "name": "Team 1 has correct members",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.692Z"
+        },
+        {
+          "name": "Team 2 has correct members",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.692Z"
+        },
+        {
+          "name": "Team 1 session isolation",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.692Z"
+        },
+        {
+          "name": "Team 2 session isolation",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.692Z"
+        },
+        {
+          "name": "Cross-team session access denied",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.692Z"
+        }
+      ]
+    },
+    "security": {
+      "passed": 1,
+      "failed": 1,
+      "tests": [
+        {
+          "name": "Unique constraint enforcement",
+          "passed": false,
+          "timestamp": "2025-08-15T03:03:20.692Z"
+        },
+        {
+          "name": "Validation test 1",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.692Z"
+        }
+      ]
+    },
+    "performance": {
+      "passed": 3,
+      "failed": 0,
+      "tests": [
+        {
+          "name": "Team member query < 10ms",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        },
+        {
+          "name": "Activity log query < 10ms",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        },
+        {
+          "name": "Team analytics query < 20ms",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        }
+      ]
+    },
+    "integrity": {
+      "passed": 9,
+      "failed": 0,
+      "tests": [
+        {
+          "name": "No orphaned team members",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        },
+        {
+          "name": "No orphaned sessions",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        },
+        {
+          "name": "Team owner consistency",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        },
+        {
+          "name": "Minimum index coverage",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        },
+        {
+          "name": "Table teams exists",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        },
+        {
+          "name": "Table team_members exists",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        },
+        {
+          "name": "Table team_activity_logs exists",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        },
+        {
+          "name": "Table collaboration_sessions exists",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        },
+        {
+          "name": "Table team_feature_flags exists",
+          "passed": true,
+          "timestamp": "2025-08-15T03:03:20.693Z"
+        }
+      ]
+    }
+  },
+  "recommendations": [
+    "Implement proper foreign key constraints and validation"
+  ]
+}

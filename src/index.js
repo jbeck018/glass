@@ -26,8 +26,9 @@ const askService = require('./features/ask/askService');
 const settingsService = require('./features/settings/settingsService');
 const sessionRepository = require('./features/common/repositories/session');
 const modelStateService = require('./features/common/services/modelStateService');
-const featureBridge = require('./bridge/featureBridge');
-const windowBridge = require('./bridge/windowBridge');
+const { bridgeManager } = require('./bridge');
+const { initializeTeamServices } = require('./features/team/services');
+const teamContextService = require('./features/common/services/teamContextService');
 
 // Global variables
 const eventBridge = new EventEmitter();
@@ -37,6 +38,9 @@ let isShuttingDown = false; // Flag to prevent infinite shutdown loop
 //////// after_modelStateService ////////
 global.modelStateService = modelStateService;
 //////// after_modelStateService ////////
+
+// Global team services
+let teamServices = null;
 
 // Import and initialize OllamaService
 const ollamaService = require('./features/common/services/ollamaService');
@@ -198,8 +202,31 @@ app.whenReady().then(async () => {
         await modelStateService.initialize();
         //////// after_modelStateService ////////
 
-        featureBridge.initialize();  // 추가: featureBridge 초기화
-        windowBridge.initialize();
+        // Initialize team services with dependencies
+        console.log('>>> [index.js] Initializing team services...');
+        teamServices = await initializeTeamServices({
+            sessionRepository: sessionRepository,
+            userService: null, // Will be injected if needed
+            emailService: null // Will be injected if needed
+        });
+        
+        // Make team services globally available
+        global.teamServices = teamServices;
+        global.teamContextService = teamContextService;
+        
+        // Set up team context listener to broadcast changes
+        teamContextService.addListener((event, data) => {
+            BrowserWindow.getAllWindows().forEach(win => {
+                if (win && !win.isDestroyed()) {
+                    win.webContents.send('team-context-changed', { event, data });
+                }
+            });
+        });
+        
+        console.log('>>> [index.js] Team services and context initialized successfully');
+
+        // Initialize all IPC bridges using the centralized bridge manager
+        await bridgeManager.initializeAll();
         setupWebDataHandlers();
 
         // Initialize Ollama models in database
@@ -214,6 +241,21 @@ app.whenReady().then(async () => {
                 console.log('[index.js] Background warm-up failed (non-critical):', error.message);
             }
         }, 2000); // Wait 2 seconds after app start
+
+        // Set up team service health monitoring
+        if (teamServices && teamServices.webSocketService) {
+            setInterval(() => {
+                try {
+                    const wsStats = teamServices.webSocketService.getStatistics();
+                    console.log(`[Health] WebSocket connections: ${wsStats.total_connections}, Active rooms: ${wsStats.active_rooms}`);
+                    
+                    // Cleanup expired data every 30 minutes
+                    teamServices.webSocketService.cleanup();
+                } catch (healthError) {
+                    console.warn('[Health] Team service health check failed:', healthError.message);
+                }
+            }, 30 * 60 * 1000); // Every 30 minutes
+        }
 
         // Start web server and create windows ONLY after all initializations are successful
         WEB_PORT = await startWebStack();
@@ -261,7 +303,17 @@ app.on('before-quit', async (event) => {
         await listenService.closeSession();
         console.log('[Shutdown] Audio capture stopped');
         
-        // 2. End all active sessions (database operations) - with error handling
+        // 2. End all team collaboration sessions
+        try {
+            if (global.teamServices && global.teamServices.collaborationService) {
+                await global.teamServices.collaborationService.cleanupExpiredSessions();
+                console.log('[Shutdown] Team collaboration sessions cleaned up');
+            }
+        } catch (teamSessionError) {
+            console.warn('[Shutdown] Could not cleanup team sessions:', teamSessionError.message);
+        }
+        
+        // 3. End all active sessions (database operations) - with error handling
         try {
             await sessionRepository.endAllActiveSessions();
             console.log('[Shutdown] Active sessions ended');
@@ -269,7 +321,30 @@ app.on('before-quit', async (event) => {
             console.warn('[Shutdown] Could not end active sessions (database may be closed):', dbError.message);
         }
         
-        // 3. Shutdown Ollama service (potentially time-consuming)
+        // 4. Shutdown team services
+        console.log('[Shutdown] shutting down team services...');
+        try {
+            if (teamServices && typeof teamServices.shutdown === 'function') {
+                await teamServices.shutdown();
+                console.log('[Shutdown] Team services shut down successfully');
+            } else if (global.teamServices && typeof global.teamServices.shutdown === 'function') {
+                await global.teamServices.shutdown();
+                console.log('[Shutdown] Global team services shut down successfully');
+            }
+        } catch (teamError) {
+            console.warn('[Shutdown] Error shutting down team services:', teamError.message);
+        }
+        
+        // 5. Shutdown IPC bridges
+        console.log('[Shutdown] shutting down IPC bridges...');
+        try {
+            await bridgeManager.shutdown();
+            console.log('[Shutdown] IPC bridges shut down successfully');
+        } catch (bridgeError) {
+            console.warn('[Shutdown] Error shutting down bridges:', bridgeError.message);
+        }
+        
+        // 6. Shutdown Ollama service (potentially time-consuming)
         console.log('[Shutdown] shutting down Ollama service...');
         const ollamaShutdownSuccess = await Promise.race([
             ollamaService.shutdown(false), // Graceful shutdown
@@ -288,7 +363,7 @@ app.on('before-quit', async (event) => {
             }
         }
         
-        // 4. Close database connections (final cleanup)
+        // 7. Close database connections (final cleanup)
         try {
             databaseInitializer.close();
             console.log('[Shutdown] Database connections closed');
@@ -404,6 +479,57 @@ function setupWebDataHandlers() {
                     settingsService.notifyPresetUpdate('deleted', payload);
                     break;
                 
+                // TEAM OPERATIONS
+                case 'get-user-teams':
+                    if (global.teamServices && global.teamServices.teamService) {
+                        result = await global.teamServices.teamService.getUserTeams(authService.getCurrentUserId());
+                    } else {
+                        result = [];
+                    }
+                    break;
+                case 'get-current-team':
+                    if (global.teamServices && global.teamServices.teamService) {
+                        result = await global.teamServices.teamService.getCurrentTeam(authService.getCurrentUserId());
+                    } else {
+                        result = null;
+                    }
+                    break;
+                case 'get-team-health':
+                    if (global.teamServices) {
+                        result = {
+                            websocket: global.teamServices.webSocketService ? global.teamServices.webSocketService.getStatistics() : null,
+                            services_initialized: !!global.teamServices,
+                            team_context: global.teamContextService ? global.teamContextService.getStatistics() : null,
+                            timestamp: new Date().toISOString()
+                        };
+                    } else {
+                        result = { services_initialized: false };
+                    }
+                    break;
+                case 'switch-team-context':
+                    if (global.teamContextService && payload && payload.teamId) {
+                        const success = await global.teamContextService.switchTeam(payload.teamId, authService.getCurrentUserId());
+                        result = { success, teamId: payload.teamId };
+                    } else {
+                        result = { success: false, error: 'Team context service not available or invalid payload' };
+                    }
+                    break;
+                case 'clear-team-context':
+                    if (global.teamContextService) {
+                        global.teamContextService.clearTeamContext(authService.getCurrentUserId());
+                        result = { success: true };
+                    } else {
+                        result = { success: false, error: 'Team context service not available' };
+                    }
+                    break;
+                case 'get-team-context':
+                    if (global.teamContextService) {
+                        result = await global.teamContextService.getTeamContext();
+                    } else {
+                        result = null;
+                    }
+                    break;
+                
                 // BATCH
                 case 'get-batch-data':
                     const includes = payload ? payload.split(',').map(item => item.trim()) : ['profile', 'presets', 'sessions'];
@@ -421,6 +547,15 @@ function setupWebDataHandlers() {
                         // Adapter injects UID
                         promises.sessions = sessionRepository.getAllByUserId();
                     }
+                    if (includes.includes('teams') && global.teamServices && global.teamServices.teamService) {
+                        // Add team data to batch requests
+                        try {
+                            promises.teams = global.teamServices.teamService.getUserTeams(authService.getCurrentUserId());
+                            promises.currentTeam = global.teamServices.teamService.getCurrentTeam(authService.getCurrentUserId());
+                        } catch (teamError) {
+                            console.warn('[WebData] Failed to include team data in batch:', teamError.message);
+                        }
+                    }
                     
                     const batchResult = {};
                     const promiseResults = await Promise.all(Object.values(promises));
@@ -437,6 +572,17 @@ function setupWebDataHandlers() {
             eventBridge.emit(responseChannel, { success: true, data: result });
         } catch (error) {
             console.error(`Error handling web data request for ${channel}:`, error);
+            
+            // Log team-related errors specifically
+            if (error.message.includes('team') || error.message.includes('Team')) {
+                console.error('[TeamError] Team operation failed:', {
+                    channel,
+                    error: error.message,
+                    payload,
+                    timestamp: new Date().toISOString()
+                });
+            }
+            
             eventBridge.emit(responseChannel, { success: false, error: error.message });
         }
     };
@@ -686,9 +832,48 @@ async function startWebStack() {
 
   console.log(`✅ API server started on http://localhost:${apiPort}`);
 
+  // Initialize WebSocket server for team collaboration if services are available
+  let wsPort = null;
+  try {
+    if (global.teamServices && global.teamServices.webSocketService) {
+      const http = require('http');
+      const WebSocket = require('ws');
+      
+      wsPort = await getAvailablePort();
+      const wsServer = http.createServer();
+      const wss = new WebSocket.Server({ server: wsServer });
+      
+      // Handle WebSocket connections
+      wss.on('connection', async (ws, req) => {
+        try {
+          // Parse connection info from query parameters or headers
+          const url = new URL(req.url, `http://${req.headers.host}`);
+          const connectionInfo = {
+            userId: url.searchParams.get('userId'),
+            teamId: url.searchParams.get('teamId'),
+            sessionToken: url.searchParams.get('token')
+          };
+          
+          await global.teamServices.webSocketService.handleConnection(ws, connectionInfo);
+        } catch (error) {
+          console.error('[WebSocket] Connection failed:', error);
+          ws.close(4000, 'Connection failed');
+        }
+      });
+      
+      wsServer.listen(wsPort, '127.0.0.1', () => {
+        console.log(`✅ WebSocket server started on ws://localhost:${wsPort}`);
+      });
+      
+      app.once('before-quit', () => wsServer.close());
+    }
+  } catch (wsError) {
+    console.warn('[WebSocket] Failed to start WebSocket server:', wsError.message);
+  }
+
   console.log(`🚀 All services ready:
    Frontend: http://localhost:${frontendPort}
-   API:      http://localhost:${apiPort}`);
+   API:      http://localhost:${apiPort}${wsPort ? `\n   WebSocket: ws://localhost:${wsPort}` : ''}`);
 
   return frontendPort;
 }

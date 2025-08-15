@@ -15,9 +15,13 @@ export { teamContext } from './shared/teamContext.js';
 // Import team management components
 export { TeamSwitcher } from './components/TeamSwitcher.js';
 export { TeamMemberManagement } from './components/TeamMemberManagement.js';
+export { TeamCreationWizard } from './components/TeamCreationWizard.js';
+export { TeamSettingsPanel } from './components/TeamSettingsPanel.js';
+export { PermissionMatrix } from './components/PermissionMatrix.js';
 
 // Import collaboration components
 export { SessionCollaboration } from './components/SessionCollaboration.js';
+export { TeamCollaborationPanel } from './components/TeamCollaborationPanel.js';
 export { CollaborativeNotes } from './components/CollaborativeNotes.js';
 
 // Import knowledge base components
@@ -85,9 +89,13 @@ export const TEAM_COMPONENTS = {
   // Team Management
   'team-switcher': 'TeamSwitcher',
   'team-member-management': 'TeamMemberManagement',
+  'team-creation-wizard': 'TeamCreationWizard',
+  'team-settings-panel': 'TeamSettingsPanel',
+  'permission-matrix': 'PermissionMatrix',
   
   // Session Collaboration
   'session-collaboration': 'SessionCollaboration',
+  'team-collaboration-panel': 'TeamCollaborationPanel',
   'collaborative-notes': 'CollaborativeNotes',
   
   // Knowledge Base
