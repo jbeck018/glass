@@ -61,13 +61,25 @@ class HeaderTransitionManager {
                 };
                 this.headerContainer.appendChild(this.permissionHeader);
             } else {
+                console.log('[HeaderController] Creating main-header element...');
                 this.mainHeader = document.createElement('main-header');
+                console.log('[HeaderController] main-header element created:', this.mainHeader);
                 this.headerContainer.appendChild(this.mainHeader);
+                console.log('[HeaderController] main-header appended to container');
                 this.mainHeader.startSlideInAnimation?.();
+                console.log('[HeaderController] main-header slide animation started');
             }
 
             this.currentHeaderType = type;
             this.notifyHeaderState(type === 'permission' ? 'apikey' : type); // Keep permission state as apikey for compatibility
+            
+            // Debug: Add visual indicator of current header type
+            document.title = `MindStream Glass - ${type}`;
+            console.log('[HeaderController] Header type set to:', type, 'Current header element:', 
+                type === 'main' ? this.mainHeader : 
+                type === 'welcome' ? this.welcomeHeader :
+                type === 'apikey' ? this.apiKeyHeader :
+                type === 'permission' ? this.permissionHeader : 'unknown');
         };
 
         console.log('[HeaderController] Manager initialized');
@@ -77,6 +89,17 @@ class HeaderTransitionManager {
         this.handleApiKeyOption = this.handleApiKeyOption.bind(this);
 
         this._bootstrap();
+
+        // Failsafe: If no header is shown after 3 seconds, force show main header
+        setTimeout(() => {
+            if (!this.currentHeaderType || this.currentHeaderType === null) {
+                console.warn('[HeaderController] No header shown after 3s, forcing main header');
+                this.transitionToMainHeader();
+            } else if (this.currentHeaderType !== 'main') {
+                console.warn('[HeaderController] Still showing non-main header after 3s:', this.currentHeaderType, ', forcing main header');
+                this.transitionToMainHeader();
+            }
+        }, 3000);
 
         if (window.api) {
             window.api.headerController.onUserStateChanged((event, userState) => {
@@ -116,11 +139,19 @@ class HeaderTransitionManager {
         // The initial state will be sent by the main process via 'user-state-changed'
         // We just need to request it.
         if (window.api) {
-            const userState = await window.api.common.getCurrentUser();
-            console.log('[HeaderController] Bootstrapping with initial user state:', userState);
-            this.handleStateUpdate(userState);
+            try {
+                const userState = await window.api.common.getCurrentUser();
+                console.log('[HeaderController] Bootstrapping with initial user state:', userState);
+                await this.handleStateUpdate(userState);
+            } catch (error) {
+                console.error('[HeaderController] Failed to get user state, forcing main header:', error);
+                await this._resizeForMain();
+                this.ensureHeader('main');
+            }
         } else {
             // Fallback for non-electron environment (testing/web)
+            console.log('[HeaderController] No window.api available, showing welcome header');
+            await this._resizeForWelcome();
             this.ensureHeader('welcome');
         }
     }
@@ -128,20 +159,35 @@ class HeaderTransitionManager {
 
     //////// after_modelStateService ////////
     async handleStateUpdate(userState) {
-        const isConfigured = await window.api.apiKeyHeader.areProvidersConfigured();
+        console.log('[HeaderController] handleStateUpdate called with:', userState);
+        
+        try {
+            const isConfigured = await window.api.apiKeyHeader.areProvidersConfigured();
+            console.log('[HeaderController] Providers configured:', isConfigured);
 
-        if (isConfigured) {
-            // If providers are configured, always check permissions regardless of login state.
-            const permissionResult = await this.checkPermissions();
-            if (permissionResult.success) {
-                this.transitionToMainHeader();
+            if (isConfigured) {
+                // If providers are configured, always check permissions regardless of login state.
+                console.log('[HeaderController] Providers configured, checking permissions...');
+                const permissionResult = await this.checkPermissions();
+                console.log('[HeaderController] Permission check result:', permissionResult);
+                
+                if (permissionResult.success) {
+                    console.log('[HeaderController] Permissions granted, transitioning to main header');
+                    this.transitionToMainHeader();
+                } else {
+                    console.log('[HeaderController] Permissions needed, transitioning to permission header');
+                    this.transitionToPermissionHeader();
+                }
             } else {
-                this.transitionToPermissionHeader();
+                // If no providers are configured, still show main header (user can configure later)
+                console.log('[HeaderController] No providers configured, but showing main header anyway');
+                this.transitionToMainHeader();
             }
-        } else {
-            // If no providers are configured, show the welcome header to prompt for setup.
-            await this._resizeForWelcome();
-            this.ensureHeader('welcome');
+        } catch (error) {
+            console.error('[HeaderController] Error in handleStateUpdate:', error);
+            // Fallback to main header on any error (better user experience)
+            console.log('[HeaderController] Falling back to main header due to error');
+            this.transitionToMainHeader();
         }
     }
 
@@ -219,12 +265,17 @@ class HeaderTransitionManager {
     }
 
     async transitionToMainHeader(animate = true) {
+        console.log('[HeaderController] transitionToMainHeader called, current type:', this.currentHeaderType);
+        
         if (this.currentHeaderType === 'main') {
+            console.log('[HeaderController] Already showing main header, just resizing');
             return this._resizeForMain();
         }
 
+        console.log('[HeaderController] Transitioning to main header...');
         await this._resizeForMain();
         this.ensureHeader('main');
+        console.log('[HeaderController] Main header transition complete');
     }
 
     async _resizeForMain() {
