@@ -10,6 +10,8 @@ module.exports = {
   // Test file patterns
   testMatch: [
     '**/__tests__/**/*.js',
+    '**/tests/integration/**/*.test.js',
+    '**/tests/e2e/**/*.test.js',
     '**/?(*.)+(spec|test).js'
   ],
   
@@ -36,7 +38,7 @@ module.exports = {
   ],
   
   // Module name mapping for better imports
-  moduleNameMapping: {
+  moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
     '^@features/(.*)$': '<rootDir>/src/features/$1',
     '^@ui/(.*)$': '<rootDir>/src/ui/$1',
@@ -131,11 +133,19 @@ module.exports = {
     },
     {
       displayName: 'Integration Tests', 
-      testMatch: ['**/__tests__/integration/**/*.test.js', '**/*.integration.test.js']
+      testMatch: [
+        '**/__tests__/integration/**/*.test.js', 
+        '**/tests/integration/**/*.test.js',
+        '**/*.integration.test.js'
+      ]
     },
     {
       displayName: 'E2E Tests',
-      testMatch: ['**/__tests__/e2e/**/*.test.js', '**/*.e2e.test.js']
+      testMatch: [
+        '**/__tests__/e2e/**/*.test.js',
+        '**/tests/e2e/**/*.test.js', 
+        '**/*.e2e.test.js'
+      ]
     }
   ]
 };

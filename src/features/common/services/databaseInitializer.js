@@ -2,6 +2,7 @@ const { app } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const sqliteClient = require('./sqliteClient');
+const { supabaseClient } = require('./supabaseClient');
 const config = require('../config/config');
 
 class DatabaseInitializer {
@@ -53,18 +54,29 @@ class DatabaseInitializer {
         }
 
         try {
+            // Initialize SQLite database (always available as fallback)
             this.ensureDatabaseExists();
-
-            sqliteClient.connect(this.dbPath); // DB 경로를 인자로 전달
-            
-            // This single call will now synchronize the schema and then init default data.
+            sqliteClient.connect(this.dbPath);
             await sqliteClient.initTables();
-
-            // Clean up any orphaned sessions from previous versions
             await sqliteClient.cleanupEmptySessions();
+            
+            console.log('[DB] SQLite database initialized successfully');
+
+            // Initialize Supabase if available and configured
+            const shouldInitializeSupabase = process.env.MINDSTREAM_DB_PROVIDER === 'supabase' || 
+                                           process.env.MINDSTREAM_USE_SUPABASE === 'true';
+                                           
+            if (shouldInitializeSupabase && supabaseClient.isAvailable()) {
+                try {
+                    await this.initializeSupabaseTables();
+                    console.log('[DB] Supabase database initialized successfully');
+                } catch (error) {
+                    console.warn('[DB] Supabase initialization failed, continuing with SQLite:', error);
+                }
+            }
 
             this.isInitialized = true;
-            console.log('[DB] Database initialized successfully');
+            console.log('[DB] Database initialization completed');
             return true;
         } catch (error) {
             console.error('[DB] Database initialization failed:', error);
@@ -217,6 +229,78 @@ class DatabaseInitializer {
 
     getDatabasePath() {
         return this.dbPath;
+    }
+
+    /**
+     * Initialize Supabase tables and check health
+     */
+    async initializeSupabaseTables() {
+        try {
+            // Check if schema migrations table exists (basic health check)
+            const healthCheck = await supabaseClient.healthCheck();
+            if (!healthCheck) {
+                throw new Error('Supabase health check failed - database may not be set up');
+            }
+
+            // Check if basic tables exist by querying schema_migrations
+            const client = supabaseClient.getClient();
+            const { data: migrations, error } = await client
+                .from('schema_migrations')
+                .select('version')
+                .order('version', { ascending: false })
+                .limit(1);
+
+            if (error) {
+                console.warn('[DB] Supabase schema migrations table not found, database may need to be migrated:', error);
+                throw new Error('Supabase database schema not found. Please run migration: supabase migration up');
+            }
+
+            if (!migrations || migrations.length === 0) {
+                console.warn('[DB] No migrations found in Supabase database');
+                throw new Error('Supabase database schema not initialized. Please run migration: supabase migration up');
+            }
+
+            const latestMigration = migrations[0];
+            console.log(`[DB] Supabase database schema version: ${latestMigration.version}`);
+
+            // Verify core tables exist by attempting to query them
+            await this.verifySupabaseCoreTablesExist();
+            
+            console.log('[DB] Supabase database verification completed');
+            return true;
+
+        } catch (error) {
+            console.error('[DB] Supabase table initialization failed:', error);
+            throw error;
+        }
+    }
+
+    /**
+     * Verify that core tables exist in Supabase
+     */
+    async verifySupabaseCoreTablesExist() {
+        const client = supabaseClient.getClient();
+        const coreTables = ['users', 'sessions', 'transcripts', 'ai_messages', 'summaries'];
+
+        for (const table of coreTables) {
+            try {
+                // Try to query each table with a limit to verify it exists
+                const { error } = await client
+                    .from(table)
+                    .select('*')
+                    .limit(1);
+
+                if (error && error.code === '42P01') { // Table doesn't exist
+                    throw new Error(`Core table '${table}' does not exist in Supabase database`);
+                }
+            } catch (error) {
+                if (error.message.includes('does not exist')) {
+                    throw error;
+                }
+                // Other errors might be permission-related, which is ok for verification
+                console.warn(`[DB] Warning while verifying table '${table}':`, error.message);
+            }
+        }
     }
 }
 

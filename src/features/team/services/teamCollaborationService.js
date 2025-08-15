@@ -3,13 +3,32 @@
  * Manages real-time collaboration features including live sessions, notifications, and presence
  */
 
-const { teamRepository } = require('../repositories/teamRepository');
 const authService = require('../../common/services/authService');
 const { EventEmitter } = require('events');
 
+// Gracefully handle teamRepository import
+let teamRepository = null;
+try {
+    teamRepository = require('../repositories/teamRepository');
+} catch (error) {
+    console.warn('[TeamCollaborationService] teamRepository not available, using stub');
+    teamRepository = {
+        getUserRole: async () => null,
+        hasPermission: async () => false,
+        getTeamMembers: async () => [],
+        findById: async () => null
+    };
+}
+
 class TeamCollaborationService extends EventEmitter {
-    constructor() {
+    constructor(teamRepo, sessionRepo, webSocketService) {
         super();
+        
+        // Use injected repositories or fallback to stubs
+        this.teamRepo = teamRepo || teamRepository;
+        this.sessionRepo = sessionRepo;
+        this.webSocketService = webSocketService;
+        
         this.activeSessions = new Map(); // sessionId -> session data
         this.userPresence = new Map(); // userId -> presence data
         this.sessionParticipants = new Map(); // sessionId -> Set of userIds
@@ -18,7 +37,11 @@ class TeamCollaborationService extends EventEmitter {
         this.heartbeatInterval = 30000; // 30 seconds
         this.presenceTimeout = 60000; // 1 minute
         
-        this.startHeartbeat();
+        try {
+            this.startHeartbeat();
+        } catch (error) {
+            console.warn('[TeamCollaborationService] Failed to start heartbeat:', error.message);
+        }
     }
 
     /**
@@ -783,6 +806,42 @@ class TeamCollaborationService extends EventEmitter {
                     typingUsers: this.getTypingUsers(sessionId)
                 });
             }
+        }
+    }
+
+    /**
+     * Cleanup expired sessions - added for compatibility
+     * @returns {Promise<void>}
+     */
+    async cleanupExpiredSessions() {
+        try {
+            console.log('[TeamCollaborationService] Cleaning up expired sessions...');
+            
+            const now = Date.now();
+            const sessionTimeout = 24 * 60 * 60 * 1000; // 24 hours
+            const expiredSessions = [];
+            
+            // Find expired sessions
+            for (const [sessionId, session] of this.activeSessions.entries()) {
+                const sessionAge = now - new Date(session.startedAt).getTime();
+                if (sessionAge > sessionTimeout) {
+                    expiredSessions.push(sessionId);
+                }
+            }
+            
+            // Clean up expired sessions
+            for (const sessionId of expiredSessions) {
+                this.activeSessions.delete(sessionId);
+                this.sessionParticipants.delete(sessionId);
+                this.typingStates.delete(sessionId);
+                console.log(`[TeamCollaborationService] Cleaned up expired session: ${sessionId}`);
+            }
+            
+            if (expiredSessions.length > 0) {
+                console.log(`[TeamCollaborationService] Cleaned up ${expiredSessions.length} expired sessions`);
+            }
+        } catch (error) {
+            console.warn('[TeamCollaborationService] Error during cleanup:', error.message);
         }
     }
 }

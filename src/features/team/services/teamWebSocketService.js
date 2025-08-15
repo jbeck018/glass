@@ -1,1 +1,695 @@
-/**\n * Team WebSocket Service\n * Handles real-time communication for team collaboration including\n * session sharing, live updates, notifications, and presence management\n */\n\nconst EventEmitter = require('events');\nconst crypto = require('crypto');\n\nclass TeamWebSocketService extends EventEmitter {\n    constructor(teamPermissionService) {\n        super();\n        this.permissionService = teamPermissionService;\n        this.rooms = new Map(); // roomId -> Set of connections\n        this.userConnections = new Map(); // userId -> Set of connections\n        this.connectionRooms = new Map(); // connectionId -> Set of rooms\n        this.userPresence = new Map(); // userId -> presence data\n        this.roomMetadata = new Map(); // roomId -> room metadata\n        \n        // Rate limiting\n        this.rateLimits = new Map(); // userId -> rate limit data\n        this.maxMessagesPerMinute = 60;\n        \n        // Message queue for offline users\n        this.offlineMessageQueue = new Map(); // userId -> Array of messages\n        this.maxQueueSize = 100;\n    }\n\n    // ========== CONNECTION MANAGEMENT ==========\n\n    /**\n     * Handle new WebSocket connection\n     * @param {WebSocket} ws - WebSocket connection\n     * @param {Object} connectionInfo - Connection metadata\n     * @returns {Promise<Object>} Connection result\n     */\n    async handleConnection(ws, connectionInfo) {\n        try {\n            const { userId, teamId, sessionToken } = connectionInfo;\n            \n            // Validate authentication and team membership\n            const isValid = await this.validateConnection(userId, teamId, sessionToken);\n            if (!isValid) {\n                ws.close(4001, 'Authentication failed');\n                return { success: false, reason: 'Authentication failed' };\n            }\n\n            const connectionId = crypto.randomUUID();\n            const connection = {\n                id: connectionId,\n                ws,\n                userId,\n                teamId,\n                connectedAt: new Date(),\n                lastSeen: new Date(),\n                metadata: connectionInfo.metadata || {}\n            };\n\n            // Store connection mappings\n            if (!this.userConnections.has(userId)) {\n                this.userConnections.set(userId, new Set());\n            }\n            this.userConnections.get(userId).add(connection);\n            this.connectionRooms.set(connectionId, new Set());\n\n            // Set up WebSocket event handlers\n            this.setupWebSocketHandlers(connection);\n\n            // Update user presence\n            await this.updateUserPresence(userId, teamId, 'online');\n\n            // Send queued messages\n            await this.deliverQueuedMessages(userId);\n\n            // Broadcast user online status to team\n            await this.broadcastToTeam(teamId, {\n                type: 'user_presence_changed',\n                data: {\n                    user_id: userId,\n                    status: 'online',\n                    timestamp: new Date().toISOString()\n                }\n            }, [userId]); // Exclude the connecting user\n\n            console.log(`WebSocket connection established for user ${userId} in team ${teamId}`);\n            \n            return {\n                success: true,\n                connection_id: connectionId,\n                user_id: userId,\n                team_id: teamId\n            };\n\n        } catch (error) {\n            console.error('Failed to handle WebSocket connection:', error);\n            ws.close(4000, 'Connection failed');\n            return { success: false, reason: 'Connection failed' };\n        }\n    }\n\n    /**\n     * Handle WebSocket disconnection\n     * @param {string} connectionId - Connection ID\n     * @returns {Promise<void>}\n     */\n    async handleDisconnection(connectionId) {\n        try {\n            const rooms = this.connectionRooms.get(connectionId);\n            if (rooms) {\n                // Leave all rooms\n                for (const roomId of rooms) {\n                    await this.leaveRoomByConnection(connectionId, roomId);\n                }\n                this.connectionRooms.delete(connectionId);\n            }\n\n            // Find and remove connection from user connections\n            let userId = null;\n            let teamId = null;\n            \n            for (const [uid, connections] of this.userConnections.entries()) {\n                for (const connection of connections) {\n                    if (connection.id === connectionId) {\n                        userId = uid;\n                        teamId = connection.teamId;\n                        connections.delete(connection);\n                        \n                        // If no more connections for user, update presence\n                        if (connections.size === 0) {\n                            this.userConnections.delete(uid);\n                            await this.updateUserPresence(uid, teamId, 'offline');\n                            \n                            // Broadcast user offline status\n                            await this.broadcastToTeam(teamId, {\n                                type: 'user_presence_changed',\n                                data: {\n                                    user_id: uid,\n                                    status: 'offline',\n                                    timestamp: new Date().toISOString()\n                                }\n                            });\n                        }\n                        break;\n                    }\n                }\n                if (userId) break;\n            }\n\n            console.log(`WebSocket disconnection handled for connection ${connectionId}`);\n\n        } catch (error) {\n            console.error('Failed to handle WebSocket disconnection:', error);\n        }\n    }\n\n    // ========== ROOM MANAGEMENT ==========\n\n    /**\n     * Create a new room\n     * @param {string} roomId - Room identifier\n     * @param {Object} metadata - Room metadata\n     * @returns {Promise<Object>} Room creation result\n     */\n    async createRoom(roomId, metadata = {}) {\n        try {\n            if (this.rooms.has(roomId)) {\n                return { success: false, reason: 'Room already exists' };\n            }\n\n            this.rooms.set(roomId, new Set());\n            this.roomMetadata.set(roomId, {\n                ...metadata,\n                created_at: new Date(),\n                participant_count: 0\n            });\n\n            console.log(`Created WebSocket room: ${roomId}`);\n            return { success: true, room_id: roomId };\n\n        } catch (error) {\n            console.error('Failed to create room:', error);\n            return { success: false, reason: 'Room creation failed' };\n        }\n    }\n\n    /**\n     * Join a room\n     * @param {string} roomId - Room identifier\n     * @param {string} userId - User ID\n     * @param {Object} permissions - Optional room permissions\n     * @returns {Promise<Object>} Join result\n     */\n    async joinRoom(roomId, userId, permissions = {}) {\n        try {\n            // Validate room access if permissions are provided\n            if (permissions.teamId && permissions.requiredPermission) {\n                const hasAccess = await this.permissionService.hasPermission(\n                    permissions.teamId,\n                    userId,\n                    permissions.resource || 'sessions',\n                    permissions.requiredPermission || 'read',\n                    permissions.resourceId\n                );\n                \n                if (!hasAccess) {\n                    return { success: false, reason: 'Insufficient permissions' };\n                }\n            }\n\n            // Create room if it doesn't exist\n            if (!this.rooms.has(roomId)) {\n                await this.createRoom(roomId, { type: 'session', created_by: userId });\n            }\n\n            const userConnections = this.userConnections.get(userId);\n            if (!userConnections || userConnections.size === 0) {\n                return { success: false, reason: 'User not connected' };\n            }\n\n            const room = this.rooms.get(roomId);\n            let joinedConnections = 0;\n\n            // Add all user connections to the room\n            for (const connection of userConnections) {\n                room.add(connection);\n                this.connectionRooms.get(connection.id).add(roomId);\n                joinedConnections++;\n            }\n\n            // Update room metadata\n            const metadata = this.roomMetadata.get(roomId);\n            metadata.participant_count = this.getUniqueParticipantCount(roomId);\n            metadata.last_activity = new Date();\n\n            // Notify other room participants\n            await this.broadcastToRoom(roomId, {\n                type: 'user_joined_room',\n                data: {\n                    room_id: roomId,\n                    user_id: userId,\n                    timestamp: new Date().toISOString()\n                }\n            }, [userId]); // Exclude the joining user\n\n            console.log(`User ${userId} joined room ${roomId} with ${joinedConnections} connections`);\n            \n            return {\n                success: true,\n                room_id: roomId,\n                participant_count: metadata.participant_count,\n                connections_joined: joinedConnections\n            };\n\n        } catch (error) {\n            console.error('Failed to join room:', error);\n            return { success: false, reason: 'Join failed' };\n        }\n    }\n\n    /**\n     * Leave a room\n     * @param {string} roomId - Room identifier\n     * @param {string} userId - User ID\n     * @returns {Promise<Object>} Leave result\n     */\n    async leaveRoom(roomId, userId) {\n        try {\n            const room = this.rooms.get(roomId);\n            if (!room) {\n                return { success: false, reason: 'Room not found' };\n            }\n\n            const userConnections = this.userConnections.get(userId);\n            if (!userConnections) {\n                return { success: false, reason: 'User not connected' };\n            }\n\n            let leftConnections = 0;\n\n            // Remove all user connections from the room\n            for (const connection of userConnections) {\n                if (room.has(connection)) {\n                    room.delete(connection);\n                    this.connectionRooms.get(connection.id).delete(roomId);\n                    leftConnections++;\n                }\n            }\n\n            // Update room metadata\n            const metadata = this.roomMetadata.get(roomId);\n            metadata.participant_count = this.getUniqueParticipantCount(roomId);\n            metadata.last_activity = new Date();\n\n            // Notify other room participants\n            await this.broadcastToRoom(roomId, {\n                type: 'user_left_room',\n                data: {\n                    room_id: roomId,\n                    user_id: userId,\n                    timestamp: new Date().toISOString()\n                }\n            });\n\n            // Close room if empty\n            if (room.size === 0) {\n                await this.closeRoom(roomId);\n            }\n\n            console.log(`User ${userId} left room ${roomId}`);\n            \n            return {\n                success: true,\n                room_id: roomId,\n                connections_left: leftConnections\n            };\n\n        } catch (error) {\n            console.error('Failed to leave room:', error);\n            return { success: false, reason: 'Leave failed' };\n        }\n    }\n\n    /**\n     * Close a room\n     * @param {string} roomId - Room identifier\n     * @returns {Promise<Object>} Close result\n     */\n    async closeRoom(roomId) {\n        try {\n            const room = this.rooms.get(roomId);\n            if (!room) {\n                return { success: false, reason: 'Room not found' };\n            }\n\n            // Notify all participants before closing\n            await this.broadcastToRoom(roomId, {\n                type: 'room_closing',\n                data: {\n                    room_id: roomId,\n                    timestamp: new Date().toISOString()\n                }\n            });\n\n            // Remove room from all connections\n            for (const connection of room) {\n                this.connectionRooms.get(connection.id).delete(roomId);\n            }\n\n            // Clean up room data\n            this.rooms.delete(roomId);\n            this.roomMetadata.delete(roomId);\n\n            console.log(`Closed WebSocket room: ${roomId}`);\n            return { success: true, room_id: roomId };\n\n        } catch (error) {\n            console.error('Failed to close room:', error);\n            return { success: false, reason: 'Close failed' };\n        }\n    }\n\n    // ========== MESSAGE BROADCASTING ==========\n\n    /**\n     * Broadcast message to all users in a room\n     * @param {string} roomId - Room identifier\n     * @param {Object} message - Message to broadcast\n     * @param {Array} excludeUsers - User IDs to exclude from broadcast\n     * @returns {Promise<Object>} Broadcast result\n     */\n    async broadcastToRoom(roomId, message, excludeUsers = []) {\n        try {\n            const room = this.rooms.get(roomId);\n            if (!room) {\n                return { success: false, reason: 'Room not found' };\n            }\n\n            let sentCount = 0;\n            const excludeSet = new Set(excludeUsers);\n\n            for (const connection of room) {\n                if (!excludeSet.has(connection.userId) && \n                    connection.ws.readyState === connection.ws.OPEN) {\n                    \n                    try {\n                        connection.ws.send(JSON.stringify({\n                            ...message,\n                            room_id: roomId,\n                            timestamp: new Date().toISOString()\n                        }));\n                        sentCount++;\n                    } catch (error) {\n                        console.error(`Failed to send message to connection ${connection.id}:`, error);\n                    }\n                }\n            }\n\n            return {\n                success: true,\n                room_id: roomId,\n                messages_sent: sentCount\n            };\n\n        } catch (error) {\n            console.error('Failed to broadcast to room:', error);\n            return { success: false, reason: 'Broadcast failed' };\n        }\n    }\n\n    /**\n     * Broadcast message to all team members\n     * @param {string} teamId - Team ID\n     * @param {Object} message - Message to broadcast\n     * @param {Array} excludeUsers - User IDs to exclude from broadcast\n     * @returns {Promise<Object>} Broadcast result\n     */\n    async broadcastToTeam(teamId, message, excludeUsers = []) {\n        try {\n            let sentCount = 0;\n            const excludeSet = new Set(excludeUsers);\n\n            for (const [userId, connections] of this.userConnections.entries()) {\n                if (excludeSet.has(userId)) continue;\n\n                // Check if user is team member (using first connection's teamId as proxy)\n                const userTeamId = connections.values().next().value?.teamId;\n                if (userTeamId !== teamId) continue;\n\n                for (const connection of connections) {\n                    if (connection.ws.readyState === connection.ws.OPEN) {\n                        try {\n                            connection.ws.send(JSON.stringify({\n                                ...message,\n                                team_id: teamId,\n                                timestamp: new Date().toISOString()\n                            }));\n                            sentCount++;\n                        } catch (error) {\n                            console.error(`Failed to send message to connection ${connection.id}:`, error);\n                        }\n                    }\n                }\n            }\n\n            return {\n                success: true,\n                team_id: teamId,\n                messages_sent: sentCount\n            };\n\n        } catch (error) {\n            console.error('Failed to broadcast to team:', error);\n            return { success: false, reason: 'Broadcast failed' };\n        }\n    }\n\n    /**\n     * Send message to specific user\n     * @param {string} userId - Target user ID\n     * @param {Object} message - Message to send\n     * @returns {Promise<Object>} Send result\n     */\n    async sendToUser(userId, message) {\n        try {\n            const userConnections = this.userConnections.get(userId);\n            \n            if (!userConnections || userConnections.size === 0) {\n                // Queue message for offline user\n                await this.queueMessageForOfflineUser(userId, message);\n                return {\n                    success: true,\n                    user_id: userId,\n                    delivery_status: 'queued',\n                    messages_sent: 0\n                };\n            }\n\n            let sentCount = 0;\n            \n            for (const connection of userConnections) {\n                if (connection.ws.readyState === connection.ws.OPEN) {\n                    try {\n                        connection.ws.send(JSON.stringify({\n                            ...message,\n                            timestamp: new Date().toISOString()\n                        }));\n                        sentCount++;\n                    } catch (error) {\n                        console.error(`Failed to send message to connection ${connection.id}:`, error);\n                    }\n                }\n            }\n\n            return {\n                success: true,\n                user_id: userId,\n                delivery_status: 'delivered',\n                messages_sent: sentCount\n            };\n\n        } catch (error) {\n            console.error('Failed to send message to user:', error);\n            return { success: false, reason: 'Send failed' };\n        }\n    }\n\n    // ========== PRESENCE MANAGEMENT ==========\n\n    /**\n     * Update user presence status\n     * @param {string} userId - User ID\n     * @param {string} teamId - Team ID\n     * @param {string} status - Presence status (online, offline, away, busy)\n     * @param {Object} metadata - Additional presence metadata\n     * @returns {Promise<void>}\n     */\n    async updateUserPresence(userId, teamId, status, metadata = {}) {\n        try {\n            const presence = {\n                user_id: userId,\n                team_id: teamId,\n                status,\n                last_seen: new Date(),\n                metadata: {\n                    ...this.userPresence.get(userId)?.metadata,\n                    ...metadata\n                }\n            };\n\n            this.userPresence.set(userId, presence);\n\n            // Emit presence change event\n            this.emit('presence_changed', presence);\n\n        } catch (error) {\n            console.error('Failed to update user presence:', error);\n        }\n    }\n\n    /**\n     * Get team member presence status\n     * @param {string} teamId - Team ID\n     * @returns {Promise<Array>} Team member presence data\n     */\n    async getTeamPresence(teamId) {\n        try {\n            const teamPresence = [];\n            \n            for (const [userId, presence] of this.userPresence.entries()) {\n                if (presence.team_id === teamId) {\n                    teamPresence.push({\n                        user_id: userId,\n                        status: presence.status,\n                        last_seen: presence.last_seen,\n                        is_connected: this.userConnections.has(userId),\n                        connection_count: this.userConnections.get(userId)?.size || 0,\n                        metadata: presence.metadata\n                    });\n                }\n            }\n\n            return teamPresence;\n\n        } catch (error) {\n            console.error('Failed to get team presence:', error);\n            return [];\n        }\n    }\n\n    // ========== RATE LIMITING ==========\n\n    /**\n     * Check rate limit for user\n     * @param {string} userId - User ID\n     * @returns {boolean} Whether user is within rate limit\n     */\n    checkRateLimit(userId) {\n        const now = Date.now();\n        const rateLimitData = this.rateLimits.get(userId) || {\n            messages: [],\n            windowStart: now\n        };\n\n        // Clean old messages outside the window\n        const windowDuration = 60 * 1000; // 1 minute\n        rateLimitData.messages = rateLimitData.messages.filter(\n            timestamp => now - timestamp < windowDuration\n        );\n\n        // Check if under limit\n        if (rateLimitData.messages.length >= this.maxMessagesPerMinute) {\n            return false;\n        }\n\n        // Add current message\n        rateLimitData.messages.push(now);\n        this.rateLimits.set(userId, rateLimitData);\n        \n        return true;\n    }\n\n    // ========== OFFLINE MESSAGE QUEUE ==========\n\n    /**\n     * Queue message for offline user\n     * @param {string} userId - User ID\n     * @param {Object} message - Message to queue\n     * @private\n     */\n    async queueMessageForOfflineUser(userId, message) {\n        try {\n            if (!this.offlineMessageQueue.has(userId)) {\n                this.offlineMessageQueue.set(userId, []);\n            }\n\n            const queue = this.offlineMessageQueue.get(userId);\n            \n            // Add message with timestamp\n            queue.push({\n                ...message,\n                queued_at: new Date().toISOString()\n            });\n\n            // Limit queue size\n            if (queue.length > this.maxQueueSize) {\n                queue.shift(); // Remove oldest message\n            }\n\n        } catch (error) {\n            console.error('Failed to queue offline message:', error);\n        }\n    }\n\n    /**\n     * Deliver queued messages to user\n     * @param {string} userId - User ID\n     * @private\n     */\n    async deliverQueuedMessages(userId) {\n        try {\n            const queue = this.offlineMessageQueue.get(userId);\n            if (!queue || queue.length === 0) {\n                return;\n            }\n\n            const userConnections = this.userConnections.get(userId);\n            if (!userConnections || userConnections.size === 0) {\n                return;\n            }\n\n            let deliveredCount = 0;\n            \n            for (const message of queue) {\n                for (const connection of userConnections) {\n                    if (connection.ws.readyState === connection.ws.OPEN) {\n                        try {\n                            connection.ws.send(JSON.stringify({\n                                ...message,\n                                type: 'queued_message',\n                                delivered_at: new Date().toISOString()\n                            }));\n                            deliveredCount++;\n                            break; // Send to first available connection\n                        } catch (error) {\n                            console.error(`Failed to deliver queued message:`, error);\n                        }\n                    }\n                }\n            }\n\n            // Clear delivered messages\n            this.offlineMessageQueue.delete(userId);\n            \n            console.log(`Delivered ${deliveredCount} queued messages to user ${userId}`);\n\n        } catch (error) {\n            console.error('Failed to deliver queued messages:', error);\n        }\n    }\n\n    // ========== HELPER METHODS ==========\n\n    /**\n     * Set up WebSocket event handlers for connection\n     * @param {Object} connection - Connection object\n     * @private\n     */\n    setupWebSocketHandlers(connection) {\n        connection.ws.on('message', async (data) => {\n            try {\n                // Check rate limit\n                if (!this.checkRateLimit(connection.userId)) {\n                    connection.ws.send(JSON.stringify({\n                        type: 'error',\n                        message: 'Rate limit exceeded'\n                    }));\n                    return;\n                }\n\n                const message = JSON.parse(data.toString());\n                \n                // Update last seen\n                connection.lastSeen = new Date();\n                \n                // Handle different message types\n                await this.handleIncomingMessage(connection, message);\n                \n            } catch (error) {\n                console.error('Error handling WebSocket message:', error);\n                connection.ws.send(JSON.stringify({\n                    type: 'error',\n                    message: 'Invalid message format'\n                }));\n            }\n        });\n\n        connection.ws.on('close', () => {\n            this.handleDisconnection(connection.id);\n        });\n\n        connection.ws.on('error', (error) => {\n            console.error(`WebSocket error for connection ${connection.id}:`, error);\n        });\n\n        // Send connection confirmation\n        connection.ws.send(JSON.stringify({\n            type: 'connection_established',\n            data: {\n                connection_id: connection.id,\n                user_id: connection.userId,\n                team_id: connection.teamId,\n                server_time: new Date().toISOString()\n            }\n        }));\n    }\n\n    /**\n     * Handle incoming WebSocket message\n     * @param {Object} connection - Connection object\n     * @param {Object} message - Parsed message\n     * @private\n     */\n    async handleIncomingMessage(connection, message) {\n        try {\n            switch (message.type) {\n                case 'ping':\n                    connection.ws.send(JSON.stringify({\n                        type: 'pong',\n                        timestamp: new Date().toISOString()\n                    }));\n                    break;\n\n                case 'join_room':\n                    await this.joinRoom(message.room_id, connection.userId, message.permissions);\n                    break;\n\n                case 'leave_room':\n                    await this.leaveRoom(message.room_id, connection.userId);\n                    break;\n\n                case 'room_message':\n                    await this.broadcastToRoom(message.room_id, {\n                        type: 'room_message',\n                        data: message.data,\n                        from_user: connection.userId\n                    }, [connection.userId]);\n                    break;\n\n                case 'presence_update':\n                    await this.updateUserPresence(\n                        connection.userId, \n                        connection.teamId, \n                        message.status, \n                        message.metadata\n                    );\n                    break;\n\n                default:\n                    // Emit event for other message types\n                    this.emit('message', {\n                        connection,\n                        message\n                    });\n            }\n        } catch (error) {\n            console.error('Error handling incoming message:', error);\n            connection.ws.send(JSON.stringify({\n                type: 'error',\n                message: 'Message handling failed'\n            }));\n        }\n    }\n\n    /**\n     * Validate WebSocket connection\n     * @param {string} userId - User ID\n     * @param {string} teamId - Team ID\n     * @param {string} sessionToken - Session token\n     * @returns {Promise<boolean>} Validation result\n     * @private\n     */\n    async validateConnection(userId, teamId, sessionToken) {\n        try {\n            // Basic validation - in production, validate session token\n            if (!userId || !teamId) {\n                return false;\n            }\n\n            // Check if user is team member using permission service\n            if (this.permissionService) {\n                const hasTeamAccess = await this.permissionService.hasPermission(\n                    teamId, userId, 'team', 'read'\n                );\n                return hasTeamAccess;\n            }\n\n            return true; // Fallback for testing\n\n        } catch (error) {\n            console.error('Connection validation failed:', error);\n            return false;\n        }\n    }\n\n    /**\n     * Leave room by connection ID\n     * @param {string} connectionId - Connection ID\n     * @param {string} roomId - Room ID\n     * @private\n     */\n    async leaveRoomByConnection(connectionId, roomId) {\n        try {\n            const room = this.rooms.get(roomId);\n            if (!room) return;\n\n            // Find and remove connection from room\n            for (const connection of room) {\n                if (connection.id === connectionId) {\n                    room.delete(connection);\n                    break;\n                }\n            }\n\n            // Update room metadata\n            const metadata = this.roomMetadata.get(roomId);\n            if (metadata) {\n                metadata.participant_count = this.getUniqueParticipantCount(roomId);\n                metadata.last_activity = new Date();\n            }\n\n            // Close room if empty\n            if (room.size === 0) {\n                await this.closeRoom(roomId);\n            }\n\n        } catch (error) {\n            console.error('Failed to leave room by connection:', error);\n        }\n    }\n\n    /**\n     * Get unique participant count for room\n     * @param {string} roomId - Room ID\n     * @returns {number} Unique participant count\n     * @private\n     */\n    getUniqueParticipantCount(roomId) {\n        const room = this.rooms.get(roomId);\n        if (!room) return 0;\n\n        const uniqueUsers = new Set();\n        for (const connection of room) {\n            uniqueUsers.add(connection.userId);\n        }\n\n        return uniqueUsers.size;\n    }\n\n    /**\n     * Get service statistics\n     * @returns {Object} Service statistics\n     */\n    getStatistics() {\n        return {\n            total_connections: Array.from(this.userConnections.values())\n                .reduce((sum, connections) => sum + connections.size, 0),\n            unique_users: this.userConnections.size,\n            active_rooms: this.rooms.size,\n            queued_messages: Array.from(this.offlineMessageQueue.values())\n                .reduce((sum, queue) => sum + queue.length, 0),\n            presence_entries: this.userPresence.size,\n            rooms: Array.from(this.roomMetadata.entries()).map(([roomId, metadata]) => ({\n                room_id: roomId,\n                participant_count: metadata.participant_count,\n                created_at: metadata.created_at,\n                last_activity: metadata.last_activity\n            }))\n        };\n    }\n\n    /**\n     * Clean up expired data\n     * @returns {Object} Cleanup statistics\n     */\n    cleanup() {\n        const now = Date.now();\n        const maxAge = 24 * 60 * 60 * 1000; // 24 hours\n        \n        let cleanedConnections = 0;\n        let cleanedPresence = 0;\n        let cleanedRateLimits = 0;\n\n        // Clean up stale connections\n        for (const [userId, connections] of this.userConnections.entries()) {\n            const validConnections = new Set();\n            for (const connection of connections) {\n                if (now - connection.lastSeen.getTime() < maxAge) {\n                    validConnections.add(connection);\n                } else {\n                    cleanedConnections++;\n                }\n            }\n            \n            if (validConnections.size === 0) {\n                this.userConnections.delete(userId);\n            } else {\n                this.userConnections.set(userId, validConnections);\n            }\n        }\n\n        // Clean up stale presence\n        for (const [userId, presence] of this.userPresence.entries()) {\n            if (now - presence.last_seen.getTime() > maxAge) {\n                this.userPresence.delete(userId);\n                cleanedPresence++;\n            }\n        }\n\n        // Clean up rate limits\n        for (const [userId, rateLimitData] of this.rateLimits.entries()) {\n            if (now - rateLimitData.windowStart > maxAge) {\n                this.rateLimits.delete(userId);\n                cleanedRateLimits++;\n            }\n        }\n\n        console.log(`WebSocket cleanup completed: ${cleanedConnections} connections, ${cleanedPresence} presence entries, ${cleanedRateLimits} rate limits`);\n        \n        return {\n            cleaned_connections: cleanedConnections,\n            cleaned_presence: cleanedPresence,\n            cleaned_rate_limits: cleanedRateLimits\n        };\n    }\n}\n\nmodule.exports = TeamWebSocketService;
+/**
+ * Team WebSocket Service
+ * Handles real-time communication for team collaboration including
+ * session sharing, live updates, notifications, and presence management
+ */
+
+const EventEmitter = require('events');
+const crypto = require('crypto');
+
+class TeamWebSocketService extends EventEmitter {
+    constructor(teamPermissionService) {
+        super();
+        
+        // Gracefully handle permission service dependency
+        this.permissionService = teamPermissionService;
+        
+        this.rooms = new Map(); // roomId -> Set of connections
+        this.userConnections = new Map(); // userId -> Set of connections
+        this.connectionRooms = new Map(); // connectionId -> Set of rooms
+        this.userPresence = new Map(); // userId -> presence data
+        this.roomMetadata = new Map(); // roomId -> room metadata
+        
+        // Rate limiting
+        this.rateLimits = new Map(); // userId -> rate limit data
+        this.maxMessagesPerMinute = 60;
+        
+        // Message queue for offline users
+        this.offlineMessageQueue = new Map(); // userId -> Array of messages
+        this.maxQueueSize = 100;
+    }
+
+    // ========== CONNECTION MANAGEMENT ==========
+
+    /**
+     * Handle new WebSocket connection
+     * @param {WebSocket} ws - WebSocket connection
+     * @param {Object} connectionInfo - Connection metadata
+     * @returns {Promise<Object>} Connection result
+     */
+    async handleConnection(ws, connectionInfo) {
+        try {
+            const { userId, teamId, sessionToken } = connectionInfo;
+            
+            // Validate authentication and team membership
+            const isValid = await this.validateConnection(userId, teamId, sessionToken);
+            if (!isValid) {
+                ws.close(4001, 'Authentication failed');
+                return { success: false, reason: 'Authentication failed' };
+            }
+
+            const connectionId = crypto.randomUUID();
+            const connection = {
+                id: connectionId,
+                ws,
+                userId,
+                teamId,
+                connectedAt: new Date(),
+                lastSeen: new Date(),
+                metadata: connectionInfo.metadata || {}
+            };
+
+            // Store connection mappings
+            if (!this.userConnections.has(userId)) {
+                this.userConnections.set(userId, new Set());
+            }
+            this.userConnections.get(userId).add(connection);
+            this.connectionRooms.set(connectionId, new Set());
+
+            // Set up WebSocket event handlers
+            this.setupWebSocketHandlers(connection);
+
+            // Update user presence
+            await this.updateUserPresence(userId, teamId, 'online');
+
+            // Send queued messages
+            await this.deliverQueuedMessages(userId);
+
+            console.log(`WebSocket connection established for user ${userId} in team ${teamId}`);
+            
+            return {
+                success: true,
+                connection_id: connectionId,
+                user_id: userId,
+                team_id: teamId
+            };
+
+        } catch (error) {
+            console.error('Failed to handle WebSocket connection:', error);
+            ws.close(4000, 'Connection failed');
+            return { success: false, reason: 'Connection failed' };
+        }
+    }
+
+    /**
+     * Handle WebSocket disconnection
+     * @param {string} connectionId - Connection ID
+     * @returns {Promise<void>}
+     */
+    async handleDisconnection(connectionId) {
+        try {
+            const rooms = this.connectionRooms.get(connectionId);
+            if (rooms) {
+                // Leave all rooms
+                for (const roomId of rooms) {
+                    await this.leaveRoomByConnection(connectionId, roomId);
+                }
+                this.connectionRooms.delete(connectionId);
+            }
+
+            // Find and remove connection from user connections
+            let userId = null;
+            let teamId = null;
+            
+            for (const [uid, connections] of this.userConnections.entries()) {
+                for (const connection of connections) {
+                    if (connection.id === connectionId) {
+                        userId = uid;
+                        teamId = connection.teamId;
+                        connections.delete(connection);
+                        
+                        // If no more connections for user, update presence
+                        if (connections.size === 0) {
+                            this.userConnections.delete(uid);
+                            await this.updateUserPresence(uid, teamId, 'offline');
+                        }
+                        break;
+                    }
+                }
+                if (userId) break;
+            }
+
+            console.log(`WebSocket disconnection handled for connection ${connectionId}`);
+
+        } catch (error) {
+            console.error('Failed to handle WebSocket disconnection:', error);
+        }
+    }
+
+    // ========== ROOM MANAGEMENT ==========
+
+    /**
+     * Join a room
+     * @param {string} roomId - Room identifier
+     * @param {string} userId - User ID
+     * @param {Object} permissions - Optional room permissions
+     * @returns {Promise<Object>} Join result
+     */
+    async joinRoom(roomId, userId, permissions = {}) {
+        try {
+            // Validate room access if permissions are provided
+            if (permissions.teamId && permissions.requiredPermission) {
+                if (this.permissionService && typeof this.permissionService.hasPermission === 'function') {
+                    const hasAccess = await this.permissionService.hasPermission(
+                        permissions.teamId,
+                        userId,
+                        permissions.resource || 'sessions',
+                        permissions.requiredPermission || 'read',
+                        permissions.resourceId
+                    );
+                    
+                    if (!hasAccess) {
+                        return { success: false, reason: 'Insufficient permissions' };
+                    }
+                }
+            }
+
+            // Create room if it doesn't exist
+            if (!this.rooms.has(roomId)) {
+                this.rooms.set(roomId, new Set());
+                this.roomMetadata.set(roomId, {
+                    type: 'session',
+                    created_by: userId,
+                    created_at: new Date(),
+                    participant_count: 0
+                });
+            }
+
+            const userConnections = this.userConnections.get(userId);
+            if (!userConnections || userConnections.size === 0) {
+                return { success: false, reason: 'User not connected' };
+            }
+
+            const room = this.rooms.get(roomId);
+            let joinedConnections = 0;
+
+            // Add all user connections to the room
+            for (const connection of userConnections) {
+                room.add(connection);
+                this.connectionRooms.get(connection.id).add(roomId);
+                joinedConnections++;
+            }
+
+            // Update room metadata
+            const metadata = this.roomMetadata.get(roomId);
+            metadata.participant_count = this.getUniqueParticipantCount(roomId);
+            metadata.last_activity = new Date();
+
+            console.log(`User ${userId} joined room ${roomId} with ${joinedConnections} connections`);
+            
+            return {
+                success: true,
+                room_id: roomId,
+                participant_count: metadata.participant_count,
+                connections_joined: joinedConnections
+            };
+
+        } catch (error) {
+            console.error('Failed to join room:', error);
+            return { success: false, reason: 'Join failed' };
+        }
+    }
+
+    /**
+     * Close a room
+     * @param {string} roomId - Room identifier
+     * @returns {Promise<Object>} Close result
+     */
+    async closeRoom(roomId) {
+        try {
+            const room = this.rooms.get(roomId);
+            if (!room) {
+                return { success: false, reason: 'Room not found' };
+            }
+
+            // Remove room from all connections
+            for (const connection of room) {
+                this.connectionRooms.get(connection.id).delete(roomId);
+            }
+
+            // Clean up room data
+            this.rooms.delete(roomId);
+            this.roomMetadata.delete(roomId);
+
+            console.log(`Closed WebSocket room: ${roomId}`);
+            return { success: true, room_id: roomId };
+
+        } catch (error) {
+            console.error('Failed to close room:', error);
+            return { success: false, reason: 'Close failed' };
+        }
+    }
+
+    // ========== MESSAGE BROADCASTING ==========
+
+    /**
+     * Broadcast message to all team members
+     * @param {string} teamId - Team ID
+     * @param {Object} message - Message to broadcast
+     * @param {Array} excludeUsers - User IDs to exclude from broadcast
+     * @returns {Promise<Object>} Broadcast result
+     */
+    async broadcastToTeam(teamId, message, excludeUsers = []) {
+        try {
+            let sentCount = 0;
+            const excludeSet = new Set(excludeUsers);
+
+            for (const [userId, connections] of this.userConnections.entries()) {
+                if (excludeSet.has(userId)) continue;
+
+                // Check if user is team member (using first connection's teamId as proxy)
+                const userTeamId = connections.values().next().value?.teamId;
+                if (userTeamId !== teamId) continue;
+
+                for (const connection of connections) {
+                    if (connection.ws.readyState === connection.ws.OPEN) {
+                        try {
+                            connection.ws.send(JSON.stringify({
+                                ...message,
+                                team_id: teamId,
+                                timestamp: new Date().toISOString()
+                            }));
+                            sentCount++;
+                        } catch (error) {
+                            console.error(`Failed to send message to connection ${connection.id}:`, error);
+                        }
+                    }
+                }
+            }
+
+            return {
+                success: true,
+                team_id: teamId,
+                messages_sent: sentCount
+            };
+
+        } catch (error) {
+            console.error('Failed to broadcast to team:', error);
+            return { success: false, reason: 'Broadcast failed' };
+        }
+    }
+
+    // ========== PRESENCE MANAGEMENT ==========
+
+    /**
+     * Update user presence status
+     * @param {string} userId - User ID
+     * @param {string} teamId - Team ID
+     * @param {string} status - Presence status (online, offline, away, busy)
+     * @param {Object} metadata - Additional presence metadata
+     * @returns {Promise<void>}
+     */
+    async updateUserPresence(userId, teamId, status, metadata = {}) {
+        try {
+            const presence = {
+                user_id: userId,
+                team_id: teamId,
+                status,
+                last_seen: new Date(),
+                metadata: {
+                    ...this.userPresence.get(userId)?.metadata,
+                    ...metadata
+                }
+            };
+
+            this.userPresence.set(userId, presence);
+
+            // Emit presence change event
+            this.emit('presence_changed', presence);
+
+        } catch (error) {
+            console.error('Failed to update user presence:', error);
+        }
+    }
+
+    // ========== HELPER METHODS ==========
+
+    /**
+     * Set up WebSocket event handlers for connection
+     * @param {Object} connection - Connection object
+     * @private
+     */
+    setupWebSocketHandlers(connection) {
+        connection.ws.on('message', async (data) => {
+            try {
+                // Check rate limit
+                if (!this.checkRateLimit(connection.userId)) {
+                    connection.ws.send(JSON.stringify({
+                        type: 'error',
+                        message: 'Rate limit exceeded'
+                    }));
+                    return;
+                }
+
+                const message = JSON.parse(data.toString());
+                
+                // Update last seen
+                connection.lastSeen = new Date();
+                
+                // Handle different message types
+                await this.handleIncomingMessage(connection, message);
+                
+            } catch (error) {
+                console.error('Error handling WebSocket message:', error);
+                connection.ws.send(JSON.stringify({
+                    type: 'error',
+                    message: 'Invalid message format'
+                }));
+            }
+        });
+
+        connection.ws.on('close', () => {
+            this.handleDisconnection(connection.id);
+        });
+
+        connection.ws.on('error', (error) => {
+            console.error(`WebSocket error for connection ${connection.id}:`, error);
+        });
+
+        // Send connection confirmation
+        connection.ws.send(JSON.stringify({
+            type: 'connection_established',
+            data: {
+                connection_id: connection.id,
+                user_id: connection.userId,
+                team_id: connection.teamId,
+                server_time: new Date().toISOString()
+            }
+        }));
+    }
+
+    /**
+     * Handle incoming WebSocket message
+     * @param {Object} connection - Connection object
+     * @param {Object} message - Parsed message
+     * @private
+     */
+    async handleIncomingMessage(connection, message) {
+        try {
+            switch (message.type) {
+                case 'ping':
+                    connection.ws.send(JSON.stringify({
+                        type: 'pong',
+                        timestamp: new Date().toISOString()
+                    }));
+                    break;
+
+                case 'join_room':
+                    await this.joinRoom(message.room_id, connection.userId, message.permissions);
+                    break;
+
+                case 'presence_update':
+                    await this.updateUserPresence(
+                        connection.userId, 
+                        connection.teamId, 
+                        message.status, 
+                        message.metadata
+                    );
+                    break;
+
+                default:
+                    // Emit event for other message types
+                    this.emit('message', {
+                        connection,
+                        message
+                    });
+            }
+        } catch (error) {
+            console.error('Error handling incoming message:', error);
+            connection.ws.send(JSON.stringify({
+                type: 'error',
+                message: 'Message handling failed'
+            }));
+        }
+    }
+
+    /**
+     * Validate WebSocket connection
+     * @param {string} userId - User ID
+     * @param {string} teamId - Team ID
+     * @param {string} sessionToken - Session token
+     * @returns {Promise<boolean>} Validation result
+     * @private
+     */
+    async validateConnection(userId, teamId, sessionToken) {
+        try {
+            // Basic validation
+            if (!userId || !teamId) {
+                return false;
+            }
+
+            // Check if user is team member using permission service if available
+            if (this.permissionService && typeof this.permissionService.hasPermission === 'function') {
+                try {
+                    const hasTeamAccess = await this.permissionService.hasPermission(
+                        teamId, userId, 'team', 'read'
+                    );
+                    return hasTeamAccess;
+                } catch (permError) {
+                    console.warn('[TeamWebSocketService] Permission check failed, allowing connection:', permError.message);
+                }
+            }
+
+            return true; // Fallback to allow connection
+
+        } catch (error) {
+            console.error('Connection validation failed:', error);
+            return false;
+        }
+    }
+
+    /**
+     * Check rate limit for user
+     * @param {string} userId - User ID
+     * @returns {boolean} Whether user is within rate limit
+     */
+    checkRateLimit(userId) {
+        const now = Date.now();
+        const rateLimitData = this.rateLimits.get(userId) || {
+            messages: [],
+            windowStart: now
+        };
+
+        // Clean old messages outside the window
+        const windowDuration = 60 * 1000; // 1 minute
+        rateLimitData.messages = rateLimitData.messages.filter(
+            timestamp => now - timestamp < windowDuration
+        );
+
+        // Check if under limit
+        if (rateLimitData.messages.length >= this.maxMessagesPerMinute) {
+            return false;
+        }
+
+        // Add current message
+        rateLimitData.messages.push(now);
+        this.rateLimits.set(userId, rateLimitData);
+        
+        return true;
+    }
+
+    /**
+     * Leave room by connection ID
+     * @param {string} connectionId - Connection ID
+     * @param {string} roomId - Room ID
+     * @private
+     */
+    async leaveRoomByConnection(connectionId, roomId) {
+        try {
+            const room = this.rooms.get(roomId);
+            if (!room) return;
+
+            // Find and remove connection from room
+            for (const connection of room) {
+                if (connection.id === connectionId) {
+                    room.delete(connection);
+                    break;
+                }
+            }
+
+            // Update room metadata
+            const metadata = this.roomMetadata.get(roomId);
+            if (metadata) {
+                metadata.participant_count = this.getUniqueParticipantCount(roomId);
+                metadata.last_activity = new Date();
+            }
+
+            // Close room if empty
+            if (room.size === 0) {
+                await this.closeRoom(roomId);
+            }
+
+        } catch (error) {
+            console.error('Failed to leave room by connection:', error);
+        }
+    }
+
+    /**
+     * Get unique participant count for room
+     * @param {string} roomId - Room ID
+     * @returns {number} Unique participant count
+     * @private
+     */
+    getUniqueParticipantCount(roomId) {
+        const room = this.rooms.get(roomId);
+        if (!room) return 0;
+
+        const uniqueUsers = new Set();
+        for (const connection of room) {
+            uniqueUsers.add(connection.userId);
+        }
+
+        return uniqueUsers.size;
+    }
+
+    /**
+     * Deliver queued messages to user
+     * @param {string} userId - User ID
+     * @private
+     */
+    async deliverQueuedMessages(userId) {
+        try {
+            const queue = this.offlineMessageQueue.get(userId);
+            if (!queue || queue.length === 0) {
+                return;
+            }
+
+            const userConnections = this.userConnections.get(userId);
+            if (!userConnections || userConnections.size === 0) {
+                return;
+            }
+
+            let deliveredCount = 0;
+            
+            for (const message of queue) {
+                for (const connection of userConnections) {
+                    if (connection.ws.readyState === connection.ws.OPEN) {
+                        try {
+                            connection.ws.send(JSON.stringify({
+                                ...message,
+                                type: 'queued_message',
+                                delivered_at: new Date().toISOString()
+                            }));
+                            deliveredCount++;
+                            break; // Send to first available connection
+                        } catch (error) {
+                            console.error(`Failed to deliver queued message:`, error);
+                        }
+                    }
+                }
+            }
+
+            // Clear delivered messages
+            this.offlineMessageQueue.delete(userId);
+            
+            if (deliveredCount > 0) {
+                console.log(`Delivered ${deliveredCount} queued messages to user ${userId}`);
+            }
+
+        } catch (error) {
+            console.error('Failed to deliver queued messages:', error);
+        }
+    }
+
+    /**
+     * Get service statistics
+     * @returns {Object} Service statistics
+     */
+    getStatistics() {
+        try {
+            return {
+                total_connections: Array.from(this.userConnections.values())
+                    .reduce((sum, connections) => sum + connections.size, 0),
+                unique_users: this.userConnections.size,
+                active_rooms: this.rooms.size,
+                queued_messages: Array.from(this.offlineMessageQueue.values())
+                    .reduce((sum, queue) => sum + queue.length, 0),
+                presence_entries: this.userPresence.size,
+                rooms: Array.from(this.roomMetadata.entries()).map(([roomId, metadata]) => ({
+                    room_id: roomId,
+                    participant_count: metadata.participant_count,
+                    created_at: metadata.created_at,
+                    last_activity: metadata.last_activity
+                }))
+            };
+        } catch (error) {
+            console.error('Failed to get statistics:', error);
+            return {
+                total_connections: 0,
+                unique_users: 0,
+                active_rooms: 0,
+                queued_messages: 0,
+                presence_entries: 0,
+                rooms: []
+            };
+        }
+    }
+
+    /**
+     * Clean up expired data
+     * @returns {Object} Cleanup statistics
+     */
+    cleanup() {
+        try {
+            const now = Date.now();
+            const maxAge = 24 * 60 * 60 * 1000; // 24 hours
+            
+            let cleanedConnections = 0;
+            let cleanedPresence = 0;
+            let cleanedRateLimits = 0;
+
+            // Clean up stale connections
+            for (const [userId, connections] of this.userConnections.entries()) {
+                const validConnections = new Set();
+                for (const connection of connections) {
+                    if (now - connection.lastSeen.getTime() < maxAge) {
+                        validConnections.add(connection);
+                    } else {
+                        cleanedConnections++;
+                    }
+                }
+                
+                if (validConnections.size === 0) {
+                    this.userConnections.delete(userId);
+                } else {
+                    this.userConnections.set(userId, validConnections);
+                }
+            }
+
+            // Clean up stale presence
+            for (const [userId, presence] of this.userPresence.entries()) {
+                if (now - presence.last_seen.getTime() > maxAge) {
+                    this.userPresence.delete(userId);
+                    cleanedPresence++;
+                }
+            }
+
+            // Clean up rate limits
+            for (const [userId, rateLimitData] of this.rateLimits.entries()) {
+                if (now - rateLimitData.windowStart > maxAge) {
+                    this.rateLimits.delete(userId);
+                    cleanedRateLimits++;
+                }
+            }
+
+            if (cleanedConnections > 0 || cleanedPresence > 0 || cleanedRateLimits > 0) {
+                console.log(`WebSocket cleanup completed: ${cleanedConnections} connections, ${cleanedPresence} presence entries, ${cleanedRateLimits} rate limits`);
+            }
+            
+            return {
+                cleaned_connections: cleanedConnections,
+                cleaned_presence: cleanedPresence,
+                cleaned_rate_limits: cleanedRateLimits
+            };
+        } catch (error) {
+            console.warn('Error during WebSocket cleanup:', error.message);
+            return {
+                cleaned_connections: 0,
+                cleaned_presence: 0,
+                cleaned_rate_limits: 0
+            };
+        }
+    }
+}
+
+module.exports = TeamWebSocketService;

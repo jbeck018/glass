@@ -7,9 +7,10 @@
 
 require('dotenv').config();
 
-if (require('electron-squirrel-startup')) {
-    process.exit(0);
-}
+// Temporarily disabled - causing app to exit on macOS
+// if (require('electron-squirrel-startup')) {
+//     process.exit(0);
+// }
 
 const { app, BrowserWindow, shell, ipcMain, dialog, desktopCapturer, session } = require('electron');
 const { createWindows } = require('./window/windowManager.js');
@@ -202,28 +203,52 @@ app.whenReady().then(async () => {
         await modelStateService.initialize();
         //////// after_modelStateService ////////
 
-        // Initialize team services with dependencies
+        // Initialize team services with dependencies - with robust error handling
         console.log('>>> [index.js] Initializing team services...');
-        teamServices = await initializeTeamServices({
-            sessionRepository: sessionRepository,
-            userService: null, // Will be injected if needed
-            emailService: null // Will be injected if needed
-        });
-        
-        // Make team services globally available
-        global.teamServices = teamServices;
-        global.teamContextService = teamContextService;
-        
-        // Set up team context listener to broadcast changes
-        teamContextService.addListener((event, data) => {
-            BrowserWindow.getAllWindows().forEach(win => {
-                if (win && !win.isDestroyed()) {
-                    win.webContents.send('team-context-changed', { event, data });
-                }
-            });
-        });
-        
-        console.log('>>> [index.js] Team services and context initialized successfully');
+        try {
+            teamServices = await Promise.race([
+                initializeTeamServices({
+                    sessionRepository: sessionRepository,
+                    userService: null, // Will be injected if needed
+                    emailService: null // Will be injected if needed
+                }),
+                new Promise((_, reject) => 
+                    setTimeout(() => reject(new Error('Team services initialization timeout')), 10000)
+                )
+            ]);
+            
+            // Make team services globally available
+            global.teamServices = teamServices;
+            global.teamContextService = teamContextService;
+            
+            // Set up team context listener to broadcast changes
+            if (teamContextService && typeof teamContextService.addListener === 'function') {
+                teamContextService.addListener((event, data) => {
+                    try {
+                        BrowserWindow.getAllWindows().forEach(win => {
+                            if (win && !win.isDestroyed()) {
+                                win.webContents.send('team-context-changed', { event, data });
+                            }
+                        });
+                    } catch (broadcastError) {
+                        console.warn('[index.js] Failed to broadcast team context change:', broadcastError.message);
+                    }
+                });
+            }
+            
+            console.log('>>> [index.js] Team services and context initialized successfully');
+        } catch (teamInitError) {
+            console.warn('>>> [index.js] Team services initialization failed, but app will continue:', teamInitError.message);
+            // Initialize empty team services to prevent app crash
+            teamServices = {
+                teamService: null,
+                collaborationService: null,
+                webSocketService: null,
+                shutdown: async () => console.log('[Stub] Team services shutdown called')
+            };
+            global.teamServices = teamServices;
+            global.teamContextService = teamContextService;
+        }
 
         // Initialize all IPC bridges using the centralized bridge manager
         await bridgeManager.initializeAll();
@@ -753,14 +778,23 @@ async function startWebStack() {
 
   console.log(`🔧 Allocated ports: API=${apiPort}, Frontend=${frontendPort}`);
 
+  // Set both old and new environment variable names for compatibility
   process.env.mindstream_API_PORT = apiPort.toString();
   process.env.mindstream_API_URL = `http://localhost:${apiPort}`;
   process.env.mindstream_WEB_PORT = frontendPort.toString();
   process.env.mindstream_WEB_URL = `http://localhost:${frontendPort}`;
+  
+  // Legacy compatibility for backend
+  process.env.pickleglass_API_PORT = apiPort.toString();
+  process.env.pickleglass_API_URL = `http://localhost:${apiPort}`;
+  process.env.pickleglass_WEB_PORT = frontendPort.toString();
+  process.env.pickleglass_WEB_URL = `http://localhost:${frontendPort}`;
 
   console.log(`🌍 Environment variables set:`, {
     mindstream_API_URL: process.env.mindstream_API_URL,
-    mindstream_WEB_URL: process.env.mindstream_WEB_URL
+    mindstream_WEB_URL: process.env.mindstream_WEB_URL,
+    pickleglass_API_URL: process.env.pickleglass_API_URL,
+    pickleglass_WEB_URL: process.env.pickleglass_WEB_URL
   });
 
   const createBackendApp = require('../mindstream_web/backend_node');

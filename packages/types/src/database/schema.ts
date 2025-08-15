@@ -6,7 +6,7 @@
  * and are compatible with Kysely query builder and Supabase migration.
  */
 
-import type { ColumnType, Generated, Insertable, Selectable, Updateable } from 'kysely';
+import type { ColumnType, Insertable, Selectable, Updateable } from 'kysely';
 
 // =============================================================================
 // Core Database Types

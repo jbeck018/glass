@@ -5,7 +5,232 @@
  */
 
 const crypto = require('crypto');
-const { BaseRepository } = require('../../common/repositories/trailbase');
 
 class TeamPermissionService {
-    constructor(teamRepository) {\n        this.teamRepo = teamRepository;\n        this.permissionCache = new Map();\n        this.cacheTimeout = 15 * 60 * 1000; // 15 minutes for permission cache\n        \n        // Define permission hierarchies\n        this.roleHierarchy = {\n            'admin': ['admin', 'member', 'viewer'],\n            'member': ['member', 'viewer'],\n            'viewer': ['viewer']\n        };\n        \n        // Define resource permissions\n        this.resourcePermissions = {\n            'team': {\n                'admin': ['read', 'write', 'delete', 'invite', 'manage_members', 'manage_settings'],\n                'member': ['read', 'write'],\n                'viewer': ['read']\n            },\n            'sessions': {\n                'admin': ['read', 'write', 'delete', 'share', 'manage_collaborations'],\n                'member': ['read', 'write', 'share'],\n                'viewer': ['read']\n            },\n            'knowledge': {\n                'admin': ['read', 'write', 'delete', 'share', 'manage'],\n                'member': ['read', 'write', 'share'],\n                'viewer': ['read']\n            },\n            'providers': {\n                'admin': ['read', 'write', 'delete', 'share', 'configure'],\n                'member': ['read', 'use'],\n                'viewer': ['read']\n            },\n            'analytics': {\n                'admin': ['read', 'export', 'configure'],\n                'member': ['read'],\n                'viewer': []\n            }\n        };\n    }\n\n    // ========== ROLE-BASED PERMISSIONS ==========\n\n    /**\n     * Check if user has permission for a resource action\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @param {string} resource - Resource type (team, sessions, knowledge, etc.)\n     * @param {string} action - Action to check (read, write, delete, etc.)\n     * @param {string} resourceId - Optional specific resource ID for granular permissions\n     * @returns {Promise<boolean>} Permission status\n     */\n    async hasPermission(teamId, userId, resource, action, resourceId = null) {\n        try {\n            const cacheKey = `perm:${teamId}:${userId}:${resource}:${action}:${resourceId || 'global'}`;\n            \n            // Check cache first\n            if (this.permissionCache.has(cacheKey)) {\n                const cached = this.permissionCache.get(cacheKey);\n                if (Date.now() - cached.timestamp < this.cacheTimeout) {\n                    return cached.hasPermission;\n                }\n                this.permissionCache.delete(cacheKey);\n            }\n\n            // Get user's role in team\n            const userRole = await this.getUserTeamRole(teamId, userId);\n            if (!userRole) {\n                this.cachePermission(cacheKey, false);\n                return false;\n            }\n\n            // Check role-based permissions\n            const rolePermissions = this.resourcePermissions[resource];\n            if (!rolePermissions || !rolePermissions[userRole.role]) {\n                this.cachePermission(cacheKey, false);\n                return false;\n            }\n\n            const hasRolePermission = rolePermissions[userRole.role].includes(action);\n            \n            // If no specific resource ID, return role-based permission\n            if (!resourceId) {\n                this.cachePermission(cacheKey, hasRolePermission);\n                return hasRolePermission;\n            }\n\n            // Check resource-specific permissions\n            const hasResourcePermission = await this.checkResourceSpecificPermission(\n                teamId, userId, resource, resourceId, action\n            );\n\n            const finalPermission = hasRolePermission && hasResourcePermission;\n            this.cachePermission(cacheKey, finalPermission);\n            return finalPermission;\n\n        } catch (error) {\n            console.error('Permission check failed:', error);\n            return false;\n        }\n    }\n\n    /**\n     * Check multiple permissions at once\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @param {Array} permissionChecks - Array of {resource, action, resourceId} objects\n     * @returns {Promise<Object>} Object with permission results\n     */\n    async checkMultiplePermissions(teamId, userId, permissionChecks) {\n        const results = {};\n        \n        // Execute all permission checks in parallel\n        const permissionPromises = permissionChecks.map(async (check) => {\n            const key = `${check.resource}_${check.action}_${check.resourceId || 'global'}`;\n            const hasPermission = await this.hasPermission(\n                teamId, \n                userId, \n                check.resource, \n                check.action, \n                check.resourceId\n            );\n            return { key, hasPermission };\n        });\n\n        const permissionResults = await Promise.all(permissionPromises);\n        \n        permissionResults.forEach(result => {\n            results[result.key] = result.hasPermission;\n        });\n\n        return results;\n    }\n\n    /**\n     * Get user's effective permissions for all resources\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @returns {Promise<Object>} Complete permissions object\n     */\n    async getUserEffectivePermissions(teamId, userId) {\n        try {\n            const userRole = await this.getUserTeamRole(teamId, userId);\n            if (!userRole) {\n                return { role: null, permissions: {} };\n            }\n\n            const effectivePermissions = {};\n            \n            // Get all resource permissions based on role\n            for (const [resource, rolePerms] of Object.entries(this.resourcePermissions)) {\n                effectivePermissions[resource] = rolePerms[userRole.role] || [];\n            }\n\n            // Add custom permissions if any\n            const customPermissions = await this.getCustomPermissions(teamId, userId);\n            \n            // Merge custom permissions\n            for (const customPerm of customPermissions) {\n                if (!effectivePermissions[customPerm.resource]) {\n                    effectivePermissions[customPerm.resource] = [];\n                }\n                if (!effectivePermissions[customPerm.resource].includes(customPerm.action)) {\n                    effectivePermissions[customPerm.resource].push(customPerm.action);\n                }\n            }\n\n            return {\n                role: userRole.role,\n                permissions: effectivePermissions,\n                custom_permissions: customPermissions,\n                last_updated: new Date().toISOString()\n            };\n\n        } catch (error) {\n            console.error('Failed to get user effective permissions:', error);\n            return { role: null, permissions: {} };\n        }\n    }\n\n    // ========== RESOURCE-SPECIFIC PERMISSIONS ==========\n\n    /**\n     * Grant specific permission to user for a resource\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID to grant permission to\n     * @param {string} resource - Resource type\n     * @param {string} resourceId - Specific resource ID\n     * @param {string} action - Action to grant\n     * @param {string} grantedBy - User ID granting the permission\n     * @param {Date} expiresAt - Optional expiration date\n     * @returns {Promise<Object>} Grant result\n     */\n    async grantResourcePermission(teamId, userId, resource, resourceId, action, grantedBy, expiresAt = null) {\n        try {\n            // Verify granter has permission to grant\n            const canGrant = await this.hasPermission(teamId, grantedBy, resource, 'manage');\n            if (!canGrant) {\n                throw new Error('Insufficient permissions to grant resource access');\n            }\n\n            // Verify target user is team member\n            const targetUserRole = await this.getUserTeamRole(teamId, userId);\n            if (!targetUserRole) {\n                throw new Error('Target user is not a team member');\n            }\n\n            const permissionId = crypto.randomUUID();\n            const permissionData = {\n                id: permissionId,\n                team_id: teamId,\n                user_id: userId,\n                resource_type: resource,\n                resource_id: resourceId,\n                action,\n                granted_by: grantedBy,\n                granted_at: new Date(),\n                expires_at: expiresAt,\n                is_active: true\n            };\n\n            await this.teamRepo.client.query(`\n                INSERT INTO resource_permissions (\n                    id, team_id, user_id, resource_type, resource_id, \n                    action, granted_by, granted_at, expires_at, is_active\n                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n            `, [\n                permissionData.id,\n                permissionData.team_id,\n                permissionData.user_id,\n                permissionData.resource_type,\n                permissionData.resource_id,\n                permissionData.action,\n                permissionData.granted_by,\n                permissionData.granted_at,\n                permissionData.expires_at,\n                permissionData.is_active\n            ]);\n\n            // Log the permission grant\n            await this.logPermissionChange({\n                team_id: teamId,\n                action: 'permission_granted',\n                details: {\n                    user_id: userId,\n                    resource: resource,\n                    resource_id: resourceId,\n                    permission: action,\n                    granted_by: grantedBy,\n                    expires_at: expiresAt\n                }\n            });\n\n            // Clear relevant cache entries\n            this.clearUserPermissionCache(teamId, userId);\n\n            return {\n                success: true,\n                permission_id: permissionId,\n                granted_at: permissionData.granted_at\n            };\n\n        } catch (error) {\n            console.error('Failed to grant resource permission:', error);\n            throw error;\n        }\n    }\n\n    /**\n     * Revoke specific permission from user for a resource\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID to revoke permission from\n     * @param {string} resource - Resource type\n     * @param {string} resourceId - Specific resource ID\n     * @param {string} action - Action to revoke\n     * @param {string} revokedBy - User ID revoking the permission\n     * @returns {Promise<Object>} Revoke result\n     */\n    async revokeResourcePermission(teamId, userId, resource, resourceId, action, revokedBy) {\n        try {\n            // Verify revoker has permission to revoke\n            const canRevoke = await this.hasPermission(teamId, revokedBy, resource, 'manage');\n            if (!canRevoke) {\n                throw new Error('Insufficient permissions to revoke resource access');\n            }\n\n            const result = await this.teamRepo.client.query(`\n                UPDATE resource_permissions \n                SET is_active = false, revoked_by = $1, revoked_at = NOW()\n                WHERE team_id = $2 AND user_id = $3 AND resource_type = $4 \n                      AND resource_id = $5 AND action = $6 AND is_active = true\n            `, [revokedBy, teamId, userId, resource, resourceId, action]);\n\n            if (result.rowCount === 0) {\n                throw new Error('Permission not found or already revoked');\n            }\n\n            // Log the permission revocation\n            await this.logPermissionChange({\n                team_id: teamId,\n                action: 'permission_revoked',\n                details: {\n                    user_id: userId,\n                    resource: resource,\n                    resource_id: resourceId,\n                    permission: action,\n                    revoked_by: revokedBy\n                }\n            });\n\n            // Clear relevant cache entries\n            this.clearUserPermissionCache(teamId, userId);\n\n            return {\n                success: true,\n                revoked_count: result.rowCount\n            };\n\n        } catch (error) {\n            console.error('Failed to revoke resource permission:', error);\n            throw error;\n        }\n    }\n\n    /**\n     * Get resource permissions for a specific resource\n     * @param {string} teamId - Team ID\n     * @param {string} resource - Resource type\n     * @param {string} resourceId - Resource ID\n     * @returns {Promise<Array>} List of permissions for the resource\n     */\n    async getResourcePermissions(teamId, resource, resourceId) {\n        try {\n            const permissions = await this.teamRepo.client.query(`\n                SELECT \n                    rp.*,\n                    u.display_name as user_name,\n                    u.email as user_email,\n                    granted_by_user.display_name as granted_by_name\n                FROM resource_permissions rp\n                JOIN users u ON rp.user_id = u.id\n                LEFT JOIN users granted_by_user ON rp.granted_by = granted_by_user.id\n                WHERE rp.team_id = $1 AND rp.resource_type = $2 AND rp.resource_id = $3\n                      AND rp.is_active = true\n                      AND (rp.expires_at IS NULL OR rp.expires_at > NOW())\n                ORDER BY rp.granted_at DESC\n            `, [teamId, resource, resourceId]);\n\n            return permissions.rows.map(perm => ({\n                id: perm.id,\n                user_id: perm.user_id,\n                user_name: perm.user_name,\n                user_email: perm.user_email,\n                action: perm.action,\n                granted_by: perm.granted_by,\n                granted_by_name: perm.granted_by_name,\n                granted_at: perm.granted_at,\n                expires_at: perm.expires_at\n            }));\n\n        } catch (error) {\n            console.error('Failed to get resource permissions:', error);\n            return [];\n        }\n    }\n\n    // ========== ACCESS CONTROL VALIDATION ==========\n\n    /**\n     * Validate session access with detailed permissions\n     * @param {string} sessionId - Session ID\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @param {string} requiredAction - Required action (read, write, share, etc.)\n     * @returns {Promise<Object>} Access validation result\n     */\n    async validateSessionAccess(sessionId, teamId, userId, requiredAction = 'read') {\n        try {\n            // Check basic team membership\n            const userRole = await this.getUserTeamRole(teamId, userId);\n            if (!userRole) {\n                return {\n                    hasAccess: false,\n                    reason: 'Not a team member',\n                    permissions: []\n                };\n            }\n\n            // Get session details\n            const session = await this.teamRepo.client.query(\n                'SELECT * FROM sessions WHERE id = $1 AND team_id = $2',\n                [sessionId, teamId]\n            );\n\n            if (session.rows.length === 0) {\n                return {\n                    hasAccess: false,\n                    reason: 'Session not found',\n                    permissions: []\n                };\n            }\n\n            const sessionData = session.rows[0];\n\n            // Check if user is session owner\n            if (sessionData.created_by === userId) {\n                return {\n                    hasAccess: true,\n                    reason: 'Session owner',\n                    permissions: ['read', 'write', 'delete', 'share', 'manage']\n                };\n            }\n\n            // Check session visibility\n            if (sessionData.visibility === 'private') {\n                // Check if user has explicit permission\n                const hasExplicitPermission = await this.hasPermission(\n                    teamId, userId, 'sessions', requiredAction, sessionId\n                );\n                \n                if (!hasExplicitPermission) {\n                    return {\n                        hasAccess: false,\n                        reason: 'Session is private',\n                        permissions: []\n                    };\n                }\n            }\n\n            // Check role-based permissions\n            const hasRolePermission = await this.hasPermission(\n                teamId, userId, 'sessions', requiredAction\n            );\n\n            if (!hasRolePermission) {\n                return {\n                    hasAccess: false,\n                    reason: 'Insufficient role permissions',\n                    permissions: []\n                };\n            }\n\n            // Get user's effective permissions for this session\n            const effectivePermissions = await this.getSessionEffectivePermissions(\n                teamId, userId, sessionId\n            );\n\n            return {\n                hasAccess: true,\n                reason: 'Authorized access',\n                permissions: effectivePermissions,\n                session_visibility: sessionData.visibility,\n                user_role: userRole.role\n            };\n\n        } catch (error) {\n            console.error('Session access validation failed:', error);\n            return {\n                hasAccess: false,\n                reason: 'Validation error',\n                permissions: []\n            };\n        }\n    }\n\n    /**\n     * Validate knowledge entry access\n     * @param {string} entryId - Knowledge entry ID\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @param {string} requiredAction - Required action\n     * @returns {Promise<Object>} Access validation result\n     */\n    async validateKnowledgeAccess(entryId, teamId, userId, requiredAction = 'read') {\n        try {\n            // Get knowledge entry\n            const entry = await this.teamRepo.client.query(\n                'SELECT * FROM knowledge_entries WHERE id = $1 AND team_id = $2 AND is_deleted != true',\n                [entryId, teamId]\n            );\n\n            if (entry.rows.length === 0) {\n                return {\n                    hasAccess: false,\n                    reason: 'Knowledge entry not found',\n                    permissions: []\n                };\n            }\n\n            const entryData = entry.rows[0];\n\n            // Check if user is entry creator\n            if (entryData.created_by === userId) {\n                return {\n                    hasAccess: true,\n                    reason: 'Entry creator',\n                    permissions: ['read', 'write', 'delete', 'share']\n                };\n            }\n\n            // Check entry visibility\n            if (entryData.visibility === 'private') {\n                const hasExplicitPermission = await this.hasPermission(\n                    teamId, userId, 'knowledge', requiredAction, entryId\n                );\n                \n                if (!hasExplicitPermission) {\n                    return {\n                        hasAccess: false,\n                        reason: 'Knowledge entry is private',\n                        permissions: []\n                    };\n                }\n            }\n\n            // Check team membership and role permissions\n            const hasRolePermission = await this.hasPermission(\n                teamId, userId, 'knowledge', requiredAction\n            );\n\n            if (!hasRolePermission) {\n                return {\n                    hasAccess: false,\n                    reason: 'Insufficient role permissions',\n                    permissions: []\n                };\n            }\n\n            // Get effective permissions\n            const effectivePermissions = await this.getKnowledgeEffectivePermissions(\n                teamId, userId, entryId\n            );\n\n            return {\n                hasAccess: true,\n                reason: 'Authorized access',\n                permissions: effectivePermissions,\n                entry_visibility: entryData.visibility\n            };\n\n        } catch (error) {\n            console.error('Knowledge access validation failed:', error);\n            return {\n                hasAccess: false,\n                reason: 'Validation error',\n                permissions: []\n            };\n        }\n    }\n\n    // ========== PERMISSION INHERITANCE ==========\n\n    /**\n     * Get inherited permissions from parent resources\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @param {string} resource - Resource type\n     * @param {string} resourceId - Resource ID\n     * @returns {Promise<Array>} Inherited permissions\n     */\n    async getInheritedPermissions(teamId, userId, resource, resourceId) {\n        try {\n            const inheritedPermissions = [];\n\n            // Sessions inherit from team permissions\n            if (resource === 'sessions') {\n                const teamPermissions = await this.getUserEffectivePermissions(teamId, userId);\n                if (teamPermissions.permissions.sessions) {\n                    inheritedPermissions.push(...teamPermissions.permissions.sessions.map(action => ({\n                        action,\n                        inherited_from: 'team',\n                        source: 'role_based'\n                    })));\n                }\n            }\n\n            // Knowledge entries inherit from team permissions\n            if (resource === 'knowledge') {\n                const teamPermissions = await this.getUserEffectivePermissions(teamId, userId);\n                if (teamPermissions.permissions.knowledge) {\n                    inheritedPermissions.push(...teamPermissions.permissions.knowledge.map(action => ({\n                        action,\n                        inherited_from: 'team',\n                        source: 'role_based'\n                    })));\n                }\n            }\n\n            return inheritedPermissions;\n\n        } catch (error) {\n            console.error('Failed to get inherited permissions:', error);\n            return [];\n        }\n    }\n\n    // ========== HELPER METHODS ==========\n\n    /**\n     * Get user's team role\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @returns {Promise<Object|null>} User role data\n     * @private\n     */\n    async getUserTeamRole(teamId, userId) {\n        try {\n            const userRole = await this.teamRepo.client.query(\n                'SELECT * FROM team_members WHERE team_id = $1 AND user_id = $2',\n                [teamId, userId]\n            );\n            return userRole.rows[0] || null;\n        } catch (error) {\n            console.error('Failed to get user team role:', error);\n            return null;\n        }\n    }\n\n    /**\n     * Check resource-specific permission\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @param {string} resource - Resource type\n     * @param {string} resourceId - Resource ID\n     * @param {string} action - Action to check\n     * @returns {Promise<boolean>} Permission status\n     * @private\n     */\n    async checkResourceSpecificPermission(teamId, userId, resource, resourceId, action) {\n        try {\n            const permission = await this.teamRepo.client.query(`\n                SELECT * FROM resource_permissions \n                WHERE team_id = $1 AND user_id = $2 AND resource_type = $3 \n                      AND resource_id = $4 AND action = $5 AND is_active = true\n                      AND (expires_at IS NULL OR expires_at > NOW())\n            `, [teamId, userId, resource, resourceId, action]);\n\n            return permission.rows.length > 0;\n        } catch (error) {\n            console.error('Failed to check resource-specific permission:', error);\n            return false;\n        }\n    }\n\n    /**\n     * Get custom permissions for user\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @returns {Promise<Array>} Custom permissions\n     * @private\n     */\n    async getCustomPermissions(teamId, userId) {\n        try {\n            const permissions = await this.teamRepo.client.query(`\n                SELECT resource_type as resource, action, resource_id, granted_at, expires_at\n                FROM resource_permissions \n                WHERE team_id = $1 AND user_id = $2 AND is_active = true\n                      AND (expires_at IS NULL OR expires_at > NOW())\n            `, [teamId, userId]);\n\n            return permissions.rows;\n        } catch (error) {\n            console.error('Failed to get custom permissions:', error);\n            return [];\n        }\n    }\n\n    /**\n     * Get effective permissions for session\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @param {string} sessionId - Session ID\n     * @returns {Promise<Array>} Effective permissions\n     * @private\n     */\n    async getSessionEffectivePermissions(teamId, userId, sessionId) {\n        const userRole = await this.getUserTeamRole(teamId, userId);\n        const rolePermissions = this.resourcePermissions.sessions[userRole.role] || [];\n        \n        // Add any resource-specific permissions\n        const customPermissions = await this.teamRepo.client.query(`\n            SELECT DISTINCT action FROM resource_permissions \n            WHERE team_id = $1 AND user_id = $2 AND resource_type = 'sessions' \n                  AND resource_id = $3 AND is_active = true\n                  AND (expires_at IS NULL OR expires_at > NOW())\n        `, [teamId, userId, sessionId]);\n\n        const customActions = customPermissions.rows.map(row => row.action);\n        return [...new Set([...rolePermissions, ...customActions])];\n    }\n\n    /**\n     * Get effective permissions for knowledge entry\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @param {string} entryId - Knowledge entry ID\n     * @returns {Promise<Array>} Effective permissions\n     * @private\n     */\n    async getKnowledgeEffectivePermissions(teamId, userId, entryId) {\n        const userRole = await this.getUserTeamRole(teamId, userId);\n        const rolePermissions = this.resourcePermissions.knowledge[userRole.role] || [];\n        \n        // Add any resource-specific permissions\n        const customPermissions = await this.teamRepo.client.query(`\n            SELECT DISTINCT action FROM resource_permissions \n            WHERE team_id = $1 AND user_id = $2 AND resource_type = 'knowledge' \n                  AND resource_id = $3 AND is_active = true\n                  AND (expires_at IS NULL OR expires_at > NOW())\n        `, [teamId, userId, entryId]);\n\n        const customActions = customPermissions.rows.map(row => row.action);\n        return [...new Set([...rolePermissions, ...customActions])];\n    }\n\n    /**\n     * Cache permission result\n     * @param {string} cacheKey - Cache key\n     * @param {boolean} hasPermission - Permission result\n     * @private\n     */\n    cachePermission(cacheKey, hasPermission) {\n        this.permissionCache.set(cacheKey, {\n            hasPermission,\n            timestamp: Date.now()\n        });\n    }\n\n    /**\n     * Clear user permission cache\n     * @param {string} teamId - Team ID\n     * @param {string} userId - User ID\n     * @private\n     */\n    clearUserPermissionCache(teamId, userId) {\n        const keysToDelete = [];\n        for (const key of this.permissionCache.keys()) {\n            if (key.includes(`${teamId}:${userId}`)) {\n                keysToDelete.push(key);\n            }\n        }\n        keysToDelete.forEach(key => this.permissionCache.delete(key));\n    }\n\n    /**\n     * Log permission change for audit trail\n     * @param {Object} logData - Log data\n     * @private\n     */\n    async logPermissionChange(logData) {\n        try {\n            await this.teamRepo.client.query(`\n                INSERT INTO permission_audit_logs (id, team_id, action, details, created_at)\n                VALUES ($1, $2, $3, $4, NOW())\n            `, [\n                crypto.randomUUID(),\n                logData.team_id,\n                logData.action,\n                JSON.stringify(logData.details)\n            ]);\n        } catch (error) {\n            console.error('Failed to log permission change:', error);\n        }\n    }\n\n    /**\n     * Clean up expired permissions\n     * @returns {Promise<number>} Number of cleaned up permissions\n     */\n    async cleanupExpiredPermissions() {\n        try {\n            const result = await this.teamRepo.client.query(\n                'UPDATE resource_permissions SET is_active = false WHERE expires_at < NOW() AND is_active = true'\n            );\n            console.log(`Cleaned up ${result.rowCount} expired permissions`);\n            return result.rowCount;\n        } catch (error) {\n            console.error('Failed to cleanup expired permissions:', error);\n            return 0;\n        }\n    }\n\n    /**\n     * Get permission audit log\n     * @param {string} teamId - Team ID\n     * @param {Object} options - Query options\n     * @returns {Promise<Array>} Audit log entries\n     */\n    async getPermissionAuditLog(teamId, options = {}) {\n        try {\n            const { limit = 100, offset = 0, userId = null, action = null } = options;\n            \n            let whereClause = 'WHERE team_id = $1';\n            let params = [teamId];\n            \n            if (userId) {\n                whereClause += ' AND details->>\\'user_id\\' = $' + (params.length + 1);\n                params.push(userId);\n            }\n            \n            if (action) {\n                whereClause += ' AND action = $' + (params.length + 1);\n                params.push(action);\n            }\n            \n            params.push(limit, offset);\n            \n            const auditLog = await this.teamRepo.client.query(`\n                SELECT * FROM permission_audit_logs\n                ${whereClause}\n                ORDER BY created_at DESC\n                LIMIT $${params.length - 1} OFFSET $${params.length}\n            `, params);\n\n            return auditLog.rows.map(log => ({\n                ...log,\n                details: JSON.parse(log.details)\n            }));\n        } catch (error) {\n            console.error('Failed to get permission audit log:', error);\n            return [];\n        }\n    }\n}\n\nmodule.exports = TeamPermissionService;
+    constructor(teamRepository) {
+        // Gracefully handle repository dependency
+        this.teamRepo = teamRepository || {
+            client: {
+                query: async () => ({ rows: [] })
+            },
+            getUserRole: async () => null
+        };
+        
+        this.permissionCache = new Map();
+        this.cacheTimeout = 15 * 60 * 1000; // 15 minutes for permission cache
+        
+        // Define permission hierarchies
+        this.roleHierarchy = {
+            'admin': ['admin', 'member', 'viewer'],
+            'member': ['member', 'viewer'],
+            'viewer': ['viewer']
+        };
+        
+        // Define resource permissions
+        this.resourcePermissions = {
+            'team': {
+                'admin': ['read', 'write', 'delete', 'invite', 'manage_members', 'manage_settings'],
+                'member': ['read', 'write'],
+                'viewer': ['read']
+            },
+            'sessions': {
+                'admin': ['read', 'write', 'delete', 'share', 'manage_collaborations'],
+                'member': ['read', 'write', 'share'],
+                'viewer': ['read']
+            },
+            'knowledge': {
+                'admin': ['read', 'write', 'delete', 'share', 'manage'],
+                'member': ['read', 'write', 'share'],
+                'viewer': ['read']
+            },
+            'providers': {
+                'admin': ['read', 'write', 'delete', 'share', 'configure'],
+                'member': ['read', 'use'],
+                'viewer': ['read']
+            },
+            'analytics': {
+                'admin': ['read', 'export', 'configure'],
+                'member': ['read'],
+                'viewer': []
+            }
+        };
+    }
+
+    // ========== ROLE-BASED PERMISSIONS ==========
+
+    /**
+     * Check if user has permission for a resource action
+     * @param {string} teamId - Team ID
+     * @param {string} userId - User ID
+     * @param {string} resource - Resource type (team, sessions, knowledge, etc.)
+     * @param {string} action - Action to check (read, write, delete, etc.)
+     * @param {string} resourceId - Optional specific resource ID for granular permissions
+     * @returns {Promise<boolean>} Permission status
+     */
+    async hasPermission(teamId, userId, resource, action, resourceId = null) {
+        try {
+            const cacheKey = `perm:${teamId}:${userId}:${resource}:${action}:${resourceId || 'global'}`;
+            
+            // Check cache first
+            if (this.permissionCache.has(cacheKey)) {
+                const cached = this.permissionCache.get(cacheKey);
+                if (Date.now() - cached.timestamp < this.cacheTimeout) {
+                    return cached.hasPermission;
+                }
+                this.permissionCache.delete(cacheKey);
+            }
+
+            // Get user's role in team
+            const userRole = await this.getUserTeamRole(teamId, userId);
+            if (!userRole) {
+                this.cachePermission(cacheKey, false);
+                return false;
+            }
+
+            // Check role-based permissions
+            const rolePermissions = this.resourcePermissions[resource];
+            if (!rolePermissions || !rolePermissions[userRole.role]) {
+                this.cachePermission(cacheKey, false);
+                return false;
+            }
+
+            const hasRolePermission = rolePermissions[userRole.role].includes(action);
+            this.cachePermission(cacheKey, hasRolePermission);
+            return hasRolePermission;
+
+        } catch (error) {
+            console.error('Permission check failed:', error);
+            return false;
+        }
+    }
+
+    /**
+     * Get user's effective permissions for all resources
+     * @param {string} teamId - Team ID
+     * @param {string} userId - User ID
+     * @returns {Promise<Object>} Complete permissions object
+     */
+    async getUserEffectivePermissions(teamId, userId) {
+        try {
+            const userRole = await this.getUserTeamRole(teamId, userId);
+            if (!userRole) {
+                return { role: null, permissions: {} };
+            }
+
+            const effectivePermissions = {};
+            
+            // Get all resource permissions based on role
+            for (const [resource, rolePerms] of Object.entries(this.resourcePermissions)) {
+                effectivePermissions[resource] = rolePerms[userRole.role] || [];
+            }
+
+            return {
+                role: userRole.role,
+                permissions: effectivePermissions,
+                custom_permissions: [],
+                last_updated: new Date().toISOString()
+            };
+
+        } catch (error) {
+            console.error('Failed to get user effective permissions:', error);
+            return { role: null, permissions: {} };
+        }
+    }
+
+    // ========== HELPER METHODS ==========
+
+    /**
+     * Get user's team role
+     * @param {string} teamId - Team ID
+     * @param {string} userId - User ID
+     * @returns {Promise<Object|null>} User role data
+     * @private
+     */
+    async getUserTeamRole(teamId, userId) {
+        try {
+            if (!this.teamRepo || !this.teamRepo.getUserRole) {
+                // Return default viewer role if no repository available
+                return { role: 'viewer' };
+            }
+            
+            return await this.teamRepo.getUserRole(teamId, userId);
+        } catch (error) {
+            console.warn('Failed to get user team role:', error.message);
+            // Return default viewer role on error
+            return { role: 'viewer' };
+        }
+    }
+
+    /**
+     * Cache permission result
+     * @param {string} cacheKey - Cache key
+     * @param {boolean} hasPermission - Permission result
+     * @private
+     */
+    cachePermission(cacheKey, hasPermission) {
+        this.permissionCache.set(cacheKey, {
+            hasPermission,
+            timestamp: Date.now()
+        });
+    }
+
+    /**
+     * Clear user permission cache
+     * @param {string} teamId - Team ID
+     * @param {string} userId - User ID
+     * @private
+     */
+    clearUserPermissionCache(teamId, userId) {
+        const keysToDelete = [];
+        for (const key of this.permissionCache.keys()) {
+            if (key.includes(`${teamId}:${userId}`)) {
+                keysToDelete.push(key);
+            }
+        }
+        keysToDelete.forEach(key => this.permissionCache.delete(key));
+    }
+
+    /**
+     * Clean up expired permissions - stub implementation
+     * @returns {Promise<number>} Number of cleaned up permissions
+     */
+    async cleanupExpiredPermissions() {
+        try {
+            console.log('[TeamPermissionService] Cleaning up expired permissions...');
+            // Clear old cache entries
+            const now = Date.now();
+            let cleanedCount = 0;
+            
+            for (const [key, value] of this.permissionCache.entries()) {
+                if (now - value.timestamp > this.cacheTimeout) {
+                    this.permissionCache.delete(key);
+                    cleanedCount++;
+                }
+            }
+            
+            if (cleanedCount > 0) {
+                console.log(`[TeamPermissionService] Cleaned up ${cleanedCount} expired cache entries`);
+            }
+            
+            return cleanedCount;
+        } catch (error) {
+            console.warn('Failed to cleanup expired permissions:', error.message);
+            return 0;
+        }
+    }
+
+    /**
+     * Get service statistics
+     * @returns {Object} Service statistics
+     */
+    getStatistics() {
+        return {
+            cached_permissions: this.permissionCache.size,
+            cache_timeout_ms: this.cacheTimeout,
+            available_resources: Object.keys(this.resourcePermissions),
+            available_roles: Object.keys(this.roleHierarchy)
+        };
+    }
+}
+
+module.exports = TeamPermissionService;

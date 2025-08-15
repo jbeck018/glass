@@ -1,18 +1,142 @@
 import { useQuery, UseQueryOptions, UseQueryResult } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo } from 'react';
-import type { 
-  IPCChannelName, 
-  IPCChannelArgs, 
-  IPCChannelReturn,
-  IPCEventName,
-  IPCEventData,
-} from '@mindstream/types';
-import { createTypeSafeAPI, TypeSafeAPI } from '@mindstream/ipc';
+// Temporary types until workspace is set up properly
+type IPCChannelName = string;
+type IPCChannelArgs<T> = any[];
+type IPCChannelReturn<T> = any;
+type IPCEventName = string;
+type IPCEventData<T> = any;
+
+// Temporary API interface
+interface TypeSafeAPI {
+  raw: {
+    invoke: (channel: string, ...args: any[]) => Promise<any>;
+    on: (channel: string, listener: any) => void;
+    off: (channel: string, listener: any) => void;
+  };
+  getCurrentUser: () => Promise<any>;
+  getProviderConfig: () => Promise<any>;
+  areProvidersConfigured: () => Promise<boolean>;
+  getLocalAIStatus: (service: string) => Promise<any>;
+  getInstalledModels: (service: string) => Promise<any>;
+  getUserTeams: () => Promise<any>;
+  getTeamDetails: (teamId: string) => Promise<any>;
+  getTeamMembers: (teamId: string) => Promise<any>;
+  getCurrentTeam: () => Promise<any>;
+  getActiveSessions: (teamId: string) => Promise<any>;
+  getSessionNotes: (sessionId: string, teamId: string) => Promise<any>;
+  isSessionActive: () => Promise<boolean>;
+  getHeaderPosition: () => Promise<any>;
+}
+
+function createTypeSafeAPI(ipcRenderer: any, platform: string): TypeSafeAPI {
+  return {
+    raw: {
+      invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+      on: (channel, listener) => ipcRenderer.on(channel, listener),
+      off: (channel, listener) => ipcRenderer.off(channel, listener)
+    },
+    getCurrentUser: () => ipcRenderer.invoke('get-current-user'),
+    getProviderConfig: () => ipcRenderer.invoke('model:get-provider-config'),
+    areProvidersConfigured: () => ipcRenderer.invoke('model:are-providers-configured'),
+    getLocalAIStatus: (service) => ipcRenderer.invoke('localai:get-status', service),
+    getInstalledModels: (service) => ipcRenderer.invoke('localai:get-installed-models', service),
+    getUserTeams: () => ipcRenderer.invoke('team:get-user-teams'),
+    getTeamDetails: (teamId) => ipcRenderer.invoke('team:get-details', teamId),
+    getTeamMembers: (teamId) => ipcRenderer.invoke('team:get-members', teamId),
+    getCurrentTeam: () => ipcRenderer.invoke('team:get-current'),
+    getActiveSessions: (teamId) => ipcRenderer.invoke('collaboration:get-active-sessions', teamId),
+    getSessionNotes: (sessionId, teamId) => ipcRenderer.invoke('collaboration:get-session-notes', { sessionId, teamId }),
+    isSessionActive: () => ipcRenderer.invoke('listen:isSessionActive'),
+    getHeaderPosition: () => ipcRenderer.invoke('get-header-position')
+  };
+}
 
 // Create global API instance
 const api = (() => {
-  if (typeof window !== 'undefined' && window.electronAPI) {
-    return createTypeSafeAPI(window.electronAPI.ipcRenderer, window.electronAPI.platform);
+  if (typeof window !== 'undefined') {
+    // Check for the actual API exposed by preload.js
+    const windowWithApi = window as any;
+    if (windowWithApi.api) {
+      // The preload script exposes the API directly with all the methods
+      return {
+        raw: {
+          invoke: (channel: string, ...args: any[]) => {
+            // Map common channel names to the actual API methods
+            const apiMap: Record<string, Function> = {
+              'get-current-user': windowWithApi.api.getCurrentUser,
+              'model:get-provider-config': windowWithApi.api.modelStateView?.getProviderConfig,
+              'model:are-providers-configured': windowWithApi.api.modelStateView?.areProvidersConfigured,
+              'localai:get-status': windowWithApi.api.localai?.getStatus,
+              'localai:get-installed-models': windowWithApi.api.localai?.getInstalledModels,
+              'team:get-user-teams': windowWithApi.api.teamView?.getUserTeams,
+              'team:get-details': windowWithApi.api.teamView?.getTeamDetails,
+              'team:get-members': windowWithApi.api.teamView?.getTeamMembers,
+              'team:get-current': windowWithApi.api.teamView?.getCurrentTeam,
+              'collaboration:get-active-sessions': windowWithApi.api.collaborationView?.getActiveSessions,
+              'collaboration:get-session-notes': windowWithApi.api.collaborationView?.getSessionNotes,
+              'listen:isSessionActive': windowWithApi.api.listenCapture?.isSessionActive,
+              'get-header-position': windowWithApi.api.getHeaderPosition,
+              'settings:getSettings': windowWithApi.api.settingsView?.getSettings,
+              'window:resizeHeaderWindow': windowWithApi.api.resizeHeaderWindow,
+              'firebase:start-auth': windowWithApi.api.startFirebaseAuth,
+            };
+            
+            const method = apiMap[channel];
+            if (method) {
+              return method(...args);
+            }
+            
+            // Fallback to direct invoke if available
+            if (windowWithApi.api.invoke) {
+              return windowWithApi.api.invoke(channel, ...args);
+            }
+            
+            throw new Error(`IPC channel not found: ${channel}`);
+          },
+          on: (channel: string, listener: any) => {
+            // Handle event listeners
+            const eventMap: Record<string, Function> = {
+              'user-state-changed': windowWithApi.api.onUserStateChanged,
+              'team:created': windowWithApi.api.teamView?.onTeamCreated,
+              'team:updated': windowWithApi.api.teamView?.onTeamUpdated,
+              'collaboration:session-shared': windowWithApi.api.collaborationView?.onSessionShared,
+            };
+            
+            const method = eventMap[channel];
+            if (method) {
+              return method(listener);
+            }
+          },
+          off: (channel: string, listener: any) => {
+            // Handle removing event listeners
+            const removeMap: Record<string, Function> = {
+              'user-state-changed': windowWithApi.api.removeOnUserStateChanged,
+              'team:created': windowWithApi.api.teamView?.removeOnTeamCreated,
+              'team:updated': windowWithApi.api.teamView?.removeOnTeamUpdated,
+            };
+            
+            const method = removeMap[channel];
+            if (method) {
+              return method(listener);
+            }
+          }
+        },
+        getCurrentUser: windowWithApi.api.getCurrentUser,
+        getProviderConfig: windowWithApi.api.modelStateView?.getProviderConfig,
+        areProvidersConfigured: windowWithApi.api.modelStateView?.areProvidersConfigured,
+        getLocalAIStatus: (service: string) => windowWithApi.api.localai?.getStatus(service),
+        getInstalledModels: (service: string) => windowWithApi.api.localai?.getInstalledModels(service),
+        getUserTeams: windowWithApi.api.teamView?.getUserTeams,
+        getTeamDetails: (teamId: string) => windowWithApi.api.teamView?.getTeamDetails(teamId),
+        getTeamMembers: (teamId: string) => windowWithApi.api.teamView?.getTeamMembers(teamId),
+        getCurrentTeam: windowWithApi.api.teamView?.getCurrentTeam,
+        getActiveSessions: (teamId: string) => windowWithApi.api.collaborationView?.getActiveSessions(teamId),
+        getSessionNotes: (sessionId: string, teamId: string) => windowWithApi.api.collaborationView?.getSessionNotes(sessionId, teamId),
+        isSessionActive: windowWithApi.api.listenCapture?.isSessionActive,
+        getHeaderPosition: windowWithApi.api.getHeaderPosition,
+      };
+    }
   }
   return null;
 })();
@@ -345,6 +469,16 @@ export function useLocalAIProgressListener(
   handler: (progress: { service: string; progress: number; stage: string }) => void
 ) {
   useIPCEventListener('localai:install-progress', handler);
+}
+
+/**
+ * Hook for resizing header window
+ */
+export function useResizeHeaderWindow() {
+  return useCallback(async (width: number, height: number) => {
+    if (!api) throw new Error('Electron API not available');
+    return api.raw.invoke('window:resize-header', { width, height });
+  }, []);
 }
 
 export default api;

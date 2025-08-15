@@ -4,15 +4,49 @@
  */
 
 const TeamRepository = require('../repositories/teamRepository');
-const { BaseRepository } = require('../../common/repositories/trailbase');
 const crypto = require('crypto');
 const authService = require('../../common/services/authService');
-const encryptionService = require('../../common/services/encryptionService');
-const tenantContextService = require('../../common/services/tenantContextService');
+
+// Optional services - gracefully handle if they don't exist
+let encryptionService, tenantContextService;
+try {
+    encryptionService = require('../../common/services/encryptionService');
+} catch (error) {
+    console.warn('[TeamService] encryptionService not available, using stub');
+    encryptionService = {
+        encrypt: (data) => data,
+        decrypt: (data) => data
+    };
+}
+
+try {
+    tenantContextService = require('../../common/services/tenantContextService');
+} catch (error) {
+    console.warn('[TeamService] tenantContextService not available, using stub');
+    tenantContextService = null;
+}
 
 class TeamService {
     constructor(teamRepository, userService, emailService) {
-        this.teamRepo = teamRepository || new TeamRepository();
+        // Safely initialize repository with fallback
+        try {
+            this.teamRepo = teamRepository || new TeamRepository();
+        } catch (error) {
+            console.warn('[TeamService] Failed to initialize TeamRepository, using stub:', error.message);
+            this.teamRepo = {
+                createTeam: async () => { throw new Error('TeamRepository not available'); },
+                getUserRole: async () => null,
+                hasPermission: async () => false,
+                getTeamMembers: async () => [],
+                getTeamStats: async () => ({}),
+                findById: async () => null,
+                client: {
+                    insert: async () => { throw new Error('Database not available'); },
+                    query: async () => ({ rows: [] })
+                }
+            };
+        }
+        
         this.userService = userService;
         this.emailService = emailService;
         this.cache = new Map(); // Simple in-memory cache for performance
@@ -40,8 +74,12 @@ class TeamService {
             const team = await this.teamRepo.createTeam(teamData, creatorUserId);
 
             // Update user's default team if they don't have one
-            if (this.userService) {
-                await this.userService.setDefaultTeamIfEmpty(creatorUserId, team.id);
+            if (this.userService && typeof this.userService.setDefaultTeamIfEmpty === 'function') {
+                try {
+                    await this.userService.setDefaultTeamIfEmpty(creatorUserId, team.id);
+                } catch (userError) {
+                    console.warn('[TeamService] Failed to set default team:', userError.message);
+                }
             }
 
             return {
@@ -51,7 +89,8 @@ class TeamService {
             };
         } catch (error) {
             console.error('Failed to create team:', error);
-            throw new Error(`Team creation failed: ${error.message}`);
+            // Don't expose internal error details to client
+            throw new Error('Team creation is currently unavailable');
         }
     }
 
@@ -289,14 +328,54 @@ class TeamService {
      * @returns {Promise<Array>} User's teams
      */
     async getUserTeams(userId) {
-        const teams = await this.teamRepo.getUserTeams(userId);
-        
-        // Update last active for each team
-        for (const team of teams) {
-            await this.teamRepo.updateMemberActivity(team.id, userId);
-        }
+        try {
+            if (!userId) {
+                console.warn('[TeamService] getUserTeams called without userId');
+                return [];
+            }
 
-        return teams;
+            const teams = await this.teamRepo.getUserTeams(userId);
+            
+            // Update last active for each team (non-critical, so wrap in try-catch)
+            for (const team of teams) {
+                try {
+                    if (this.teamRepo.updateMemberActivity && typeof this.teamRepo.updateMemberActivity === 'function') {
+                        await this.teamRepo.updateMemberActivity(team.id, userId);
+                    }
+                } catch (activityError) {
+                    console.warn('[TeamService] Failed to update member activity:', activityError.message);
+                }
+            }
+
+            return teams || [];
+        } catch (error) {
+            console.warn('[TeamService] Failed to get user teams:', error.message);
+            // Return empty array instead of throwing to prevent app crash
+            return [];
+        }
+    }
+
+    /**
+     * Get user's current/default team
+     * @param {string} userId - User ID
+     * @returns {Promise<Object|null>} Current team or null
+     */
+    async getCurrentTeam(userId) {
+        try {
+            if (!userId) {
+                console.warn('[TeamService] getCurrentTeam called without userId');
+                return null;
+            }
+
+            // Get user's teams and return the first one (or implement logic to get default team)
+            const teams = await this.getUserTeams(userId);
+            
+            // For now, return the first team or null
+            return teams && teams.length > 0 ? teams[0] : null;
+        } catch (error) {
+            console.warn('[TeamService] Failed to get current team:', error.message);
+            return null;
+        }
     }
 
     /**
@@ -306,14 +385,21 @@ class TeamService {
      * @returns {Promise<void>}
      */
     async switchDefaultTeam(userId, teamId) {
-        // Verify user is member of target team
-        const userRole = await this.teamRepo.getUserRole(teamId, userId);
-        if (!userRole) {
-            throw new Error('Cannot set default team: User is not a member of this team');
-        }
+        try {
+            // Verify user is member of target team
+            const userRole = await this.teamRepo.getUserRole(teamId, userId);
+            if (!userRole) {
+                throw new Error('Cannot set default team: User is not a member of this team');
+            }
 
-        if (this.userService) {
-            await this.userService.updateDefaultTeam(userId, teamId);
+            if (this.userService && typeof this.userService.updateDefaultTeam === 'function') {
+                await this.userService.updateDefaultTeam(userId, teamId);
+            } else {
+                console.warn('[TeamService] userService not available for updating default team');
+            }
+        } catch (error) {
+            console.warn('[TeamService] Failed to switch default team:', error.message);
+            // Don't throw to prevent app crash
         }
     }
 

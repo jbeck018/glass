@@ -436,5 +436,32 @@ contextBridge.exposeInMainWorld('api', {
     // Remove Listeners - Presence Events
     removeOnPresenceUpdated: (callback) => ipcRenderer.removeListener('collaboration:presence-updated', callback),
     removeOnPresenceChanged: (callback) => ipcRenderer.removeListener('collaboration:presence-changed', callback)
+  },
+
+  // New React Components API - Unified interface for type-safe IPC
+  electronAPI: {
+    ipcRenderer: {
+      invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+      on: (channel, listener) => ipcRenderer.on(channel, listener),
+      off: (channel, listener) => ipcRenderer.removeListener(channel, listener),
+      removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel),
+      send: (channel, ...args) => ipcRenderer.send(channel, ...args)
+    },
+    platform: process.platform
+  },
+
+  // For direct window management from React components
+  mindStreamApp: {
+    // Window controls
+    onClickThroughToggled: (callback) => ipcRenderer.on('click-through-toggled', callback),
+    removeClickThroughListener: (callback) => ipcRenderer.removeListener('click-through-toggled', callback)
+  },
+
+  // Team view integration
+  teamView: {
+    onTeamStateChanged: (callback) => ipcRenderer.on('team-context-changed', callback),
+    onShowTeamCreationWizard: (callback) => ipcRenderer.on('show-team-wizard', callback),
+    removeTeamStateListener: (callback) => ipcRenderer.removeListener('team-context-changed', callback),
+    removeTeamWizardListener: (callback) => ipcRenderer.removeListener('show-team-wizard', callback)
   }
 });

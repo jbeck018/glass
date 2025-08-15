@@ -1,6 +1,7 @@
 const Database = require('better-sqlite3');
 const path = require('path');
-const LATEST_SCHEMA = require('../config/schema');
+const schemaModule = require('../config/schema');
+const LATEST_SCHEMA = schemaModule.LATEST_SCHEMA;
 
 class SQLiteClient {
     constructor() {
@@ -139,6 +140,11 @@ class SQLiteClient {
 
     createTable(tableName, tableSchema) {
         const safeTableName = this._validateAndQuoteIdentifier(tableName);
+        
+        if (!tableSchema || !tableSchema.columns) {
+            throw new Error(`[SQLiteClient] Invalid schema for table ${tableName}: missing columns property`);
+        }
+        
         const columnDefs = tableSchema.columns
             .map(col => `${this._validateAndQuoteIdentifier(col.name)} ${col.type}`)
             .join(', ');

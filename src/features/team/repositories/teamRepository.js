@@ -1,14 +1,74 @@
 /**
- * Team Repository - TrailBase Implementation
+ * Team Repository - Supabase Implementation
  * Handles team creation, management, and member operations
  */
 
-const TrailBaseRepository = require('../../common/repositories/trailbase/baseRepository');
+const BaseSupabaseRepository = require('../../common/repositories/supabase/baseRepository');
 
-class TeamRepository extends TrailBaseRepository {
-    constructor(trailbaseClient) {
-        super('teams', trailbaseClient);
+class TeamRepository extends BaseSupabaseRepository {
+    constructor() {
+        super('teams', [], {
+            autoTimestamps: true,
+            softDeletes: false,
+            userContext: false, // Teams are not user-scoped
+            auditLog: true
+        });
         this.teamScoped = false; // Teams are not team-scoped (root entities)
+    }
+
+    /**
+     * Get database client for backward compatibility
+     */
+    get client() {
+        return {
+            query: async (sql, params) => {
+                // Simple wrapper to maintain compatibility with existing code
+                try {
+                    return await this.rawQuery(sql, params);
+                } catch (error) {
+                    console.error('Query failed:', error);
+                    return { rows: [] };
+                }
+            },
+            insert: async (table, data) => {
+                try {
+                    if (table === 'team_members') {
+                        return await this.addTeamMemberDirect(data);
+                    }
+                    // For other tables, use a generic approach
+                    const { data: result, error } = await this.getClient()
+                        .from(table)
+                        .insert(data)
+                        .select()
+                        .single();
+                    
+                    if (error) throw error;
+                    return result;
+                } catch (error) {
+                    console.error(`Insert into ${table} failed:`, error);
+                    throw error;
+                }
+            }
+        };
+    }
+
+    /**
+     * Direct team member addition for backward compatibility
+     */
+    async addTeamMemberDirect(memberData) {
+        try {
+            const { data, error } = await this.getClient()
+                .from('team_members')
+                .insert(memberData)
+                .select()
+                .single();
+            
+            if (error) throw error;
+            return data;
+        } catch (error) {
+            console.error('Failed to add team member:', error);
+            throw error;
+        }
     }
 
     /**
@@ -66,11 +126,13 @@ class TeamRepository extends TrailBaseRepository {
      * @returns {Promise<boolean>} Slug existence
      */
     async slugExists(slug) {
-        const result = await this.client.query(
-            'SELECT id FROM teams WHERE slug = $1 LIMIT 1',
-            [slug]
-        );
-        return result.rows.length > 0;
+        try {
+            const count = await this.count({ slug });
+            return count > 0;
+        } catch (error) {
+            console.error('Failed to check slug existence:', error);
+            return false;
+        }
     }
 
     /**
@@ -79,11 +141,13 @@ class TeamRepository extends TrailBaseRepository {
      * @returns {Promise<Object|null>} Team or null
      */
     async findBySlug(slug) {
-        const result = await this.client.query(
-            'SELECT * FROM teams WHERE slug = $1 LIMIT 1',
-            [slug]
-        );
-        return result.rows[0] || null;
+        try {
+            const results = await this.find({ slug });
+            return results.length > 0 ? results[0] : null;
+        } catch (error) {
+            console.error('Failed to find team by slug:', error);
+            return null;
+        }
     }
 
     /**
@@ -99,11 +163,18 @@ class TeamRepository extends TrailBaseRepository {
             team_id: teamId,
             user_id: userId,
             role: role,
-            permissions: this.getDefaultPermissions(role),
-            invited_by: invitedBy
+            permissions: JSON.stringify(this.getDefaultPermissions(role)),
+            invited_by: invitedBy,
+            joined_at: new Date().toISOString(),
+            status: 'active'
         };
 
-        return await this.client.insert('team_members', memberData);
+        try {
+            return await this.client.insert('team_members', memberData);
+        } catch (error) {
+            console.error('Failed to add team member:', error);
+            throw error;
+        }
     }
 
     /**
@@ -144,11 +215,19 @@ class TeamRepository extends TrailBaseRepository {
      * @returns {Promise<boolean>} Success status
      */
     async removeMember(teamId, userId) {
-        const result = await this.client.query(
-            'DELETE FROM team_members WHERE team_id = $1 AND user_id = $2',
-            [teamId, userId]
-        );
-        return result.rowCount > 0;
+        try {
+            const { error } = await this.getClient()
+                .from('team_members')
+                .delete()
+                .eq('team_id', teamId)
+                .eq('user_id', userId);
+            
+            if (error) throw error;
+            return true;
+        } catch (error) {
+            console.error('Failed to remove team member:', error);
+            return false;
+        }
     }
 
     /**
@@ -159,17 +238,26 @@ class TeamRepository extends TrailBaseRepository {
      * @returns {Promise<Object|null>} Updated member record
      */
     async updateMemberRole(teamId, userId, newRole) {
-        const permissions = this.getDefaultPermissions(newRole);
-        
-        const result = await this.client.query(
-            `UPDATE team_members 
-             SET role = $3, permissions = $4, updated_at = NOW()
-             WHERE team_id = $1 AND user_id = $2
-             RETURNING *`,
-            [teamId, userId, newRole, JSON.stringify(permissions)]
-        );
-
-        return result.rows[0] || null;
+        try {
+            const permissions = this.getDefaultPermissions(newRole);
+            const { data, error } = await this.getClient()
+                .from('team_members')
+                .update({
+                    role: newRole,
+                    permissions: JSON.stringify(permissions),
+                    updated_at: new Date().toISOString()
+                })
+                .eq('team_id', teamId)
+                .eq('user_id', userId)
+                .select()
+                .single();
+            
+            if (error) throw error;
+            return data;
+        } catch (error) {
+            console.error('Failed to update member role:', error);
+            return null;
+        }
     }
 
     /**
@@ -226,13 +314,20 @@ class TeamRepository extends TrailBaseRepository {
      * @returns {Promise<Object|null>} User role info
      */
     async getUserRole(teamId, userId) {
-        const result = await this.client.query(`
-            SELECT role, permissions, joined_at, last_active
-            FROM team_members
-            WHERE team_id = $1 AND user_id = $2
-        `, [teamId, userId]);
-
-        return result.rows[0] || null;
+        try {
+            const { data, error } = await this.getClient()
+                .from('team_members')
+                .select('role, permissions, joined_at, last_active')
+                .eq('team_id', teamId)
+                .eq('user_id', userId)
+                .single();
+            
+            if (error && error.code !== 'PGRST116') throw error;
+            return data;
+        } catch (error) {
+            console.error('Failed to get user role:', error);
+            return null;
+        }
     }
 
     /**
@@ -244,13 +339,21 @@ class TeamRepository extends TrailBaseRepository {
      * @returns {Promise<boolean>} Permission status
      */
     async hasPermission(teamId, userId, resource, action) {
-        const userRole = await this.getUserRole(teamId, userId);
-        if (!userRole) return false;
+        try {
+            const userRole = await this.getUserRole(teamId, userId);
+            if (!userRole) return false;
 
-        const permissions = userRole.permissions || [];
-        const resourcePermission = permissions.find(p => p.resource === resource);
-        
-        return resourcePermission && resourcePermission.actions.includes(action);
+            let permissions = userRole.permissions || [];
+            if (typeof permissions === 'string') {
+                permissions = JSON.parse(permissions);
+            }
+            
+            const resourcePermission = permissions.find(p => p.resource === resource);
+            return resourcePermission && resourcePermission.actions.includes(action);
+        } catch (error) {
+            console.error('Failed to check permission:', error);
+            return false;
+        }
     }
 
     /**
@@ -260,12 +363,12 @@ class TeamRepository extends TrailBaseRepository {
      * @returns {Promise<Object|null>} Updated team
      */
     async updateTeamSettings(teamId, settings) {
-        const result = await this.client.query(
-            'UPDATE teams SET settings = $2, updated_at = NOW() WHERE id = $1 RETURNING *',
-            [teamId, JSON.stringify(settings)]
-        );
-
-        return result.rows[0] || null;
+        try {
+            return await this.update(teamId, { settings });
+        } catch (error) {
+            console.error('Failed to update team settings:', error);
+            return null;
+        }
     }
 
     /**
@@ -275,10 +378,17 @@ class TeamRepository extends TrailBaseRepository {
      * @returns {Promise<void>}
      */
     async updateMemberActivity(teamId, userId) {
-        await this.client.query(
-            'UPDATE team_members SET last_active = NOW() WHERE team_id = $1 AND user_id = $2',
-            [teamId, userId]
-        );
+        try {
+            const { error } = await this.getClient()
+                .from('team_members')
+                .update({ last_active: new Date().toISOString() })
+                .eq('team_id', teamId)
+                .eq('user_id', userId);
+            
+            if (error) throw error;
+        } catch (error) {
+            console.error('Failed to update member activity:', error);
+        }
     }
 
     /**
@@ -328,13 +438,12 @@ class TeamRepository extends TrailBaseRepository {
      * @returns {Promise<boolean>} Success status
      */
     async deleteTeam(teamId) {
-        // This will cascade delete all team-related data due to foreign key constraints
-        const result = await this.client.query(
-            'DELETE FROM teams WHERE id = $1',
-            [teamId]
-        );
-
-        return result.rowCount > 0;
+        try {
+            return await this.delete(teamId);
+        } catch (error) {
+            console.error('Failed to delete team:', error);
+            return false;
+        }
     }
 }
 

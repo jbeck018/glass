@@ -75,12 +75,12 @@ export function validate<T>(
   if (!result.success) {
     const contextMsg = context ? ` in ${context}` : '';
     throw new ValidationError(
-      `Validation failed${contextMsg}: ${result.error.message}`,
-      result.error.issues
+      `Validation failed${contextMsg}: ${result.error!.message}`,
+      result.error!.issues
     );
   }
   
-  return result.data;
+  return result.data!;
 }
 
 /**
@@ -328,7 +328,7 @@ export function validateObjectProperties<T extends Record<string, unknown>>(
       (validated as any)[key] = result.data;
     } else {
       errors.push(
-        ...result.error.issues.map((issue) => ({
+        ...result.error!.issues.map((issue) => ({
           ...issue,
           path: [key, ...issue.path],
         }))
@@ -398,7 +398,7 @@ export function getCachedSchema<T>(
   schemaFactory: () => z.ZodSchema<T>
 ): z.ZodSchema<T> {
   if (schemaCache.has(key)) {
-    return schemaCache.get(key);
+    return schemaCache.get(key)!;
   }
   
   const schema = schemaFactory();

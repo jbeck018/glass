@@ -47,6 +47,9 @@ class BaseSupabaseRepository {
      * @returns {Object} Supabase client
      */
     getClient() {
+        if (!supabaseClient.isAvailable()) {
+            throw new Error('Supabase client is not available. Repository should not be used.');
+        }
         return supabaseClient;
     }
 
@@ -71,6 +74,9 @@ class BaseSupabaseRepository {
      * @returns {Object} Query builder
      */
     query() {
+        if (!supabaseClient.isAvailable()) {
+            throw new Error('Supabase client is not available. Repository should not be used.');
+        }
         return supabaseClient.from(this.tableName, this.encryptedFields);
     }
 

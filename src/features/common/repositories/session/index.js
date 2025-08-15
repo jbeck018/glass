@@ -1,6 +1,7 @@
 const sqliteRepository = require('./sqlite.repository');
 const firebaseRepository = require('./firebase.repository');
 const SupabaseSessionRepository = require('../supabase/sessionRepository');
+const { supabaseClient } = require('../../services/supabaseClient');
 
 let authService = null;
 let supabaseRepository = null;
@@ -38,6 +39,12 @@ function getBaseRepository() {
     
     // If explicitly configured, use that provider
     if (configuredProvider === DB_PROVIDERS.SUPABASE) {
+        // Check if Supabase is actually available
+        if (!supabaseClient.isAvailable()) {
+            console.warn('[SessionRepository] Supabase configured but not available, falling back to SQLite');
+            return sqliteRepository;
+        }
+        
         if (!supabaseRepository) {
             supabaseRepository = new SupabaseSessionRepository();
         }
@@ -62,6 +69,12 @@ function getBaseRepository() {
                            process.env.MINDSTREAM_MIGRATION_PHASE === 'supabase';
         
         if (useSupabase) {
+            // Check if Supabase is actually available
+            if (!supabaseClient.isAvailable()) {
+                console.warn('[SessionRepository] Supabase migration enabled but Supabase not available, using Firebase');
+                return firebaseRepository;
+            }
+            
             if (!supabaseRepository) {
                 supabaseRepository = new SupabaseSessionRepository();
             }

@@ -6,10 +6,64 @@
  */
 
 import type { 
-  Team, TeamMember, CollaborationSession, TeamActivityLog,
-  TeamFeatureFlag, PermissionTemplate, Integration,
-  User, Session, SyncState
+  Team as DBTeam, TeamMember as DBTeamMember, CollaborationSession, TeamActivityLog,
+  TeamFeatureFlag,
+  User
 } from '../database/schema';
+
+// =============================================================================
+// Re-export Database Types with Proper Names
+// =============================================================================
+
+/**
+ * Re-export Team from database schema
+ */
+export type Team = DBTeam;
+
+/**
+ * Re-export TeamMember from database schema
+ */
+export type TeamMember = DBTeamMember;
+
+/**
+ * Re-export TeamActivityLog from database schema
+ */
+export { type TeamActivityLog } from '../database/schema';
+
+/**
+ * Team status type (re-exported from database)
+ */
+export type TeamStatus = 'active' | 'inactive' | 'archived';
+
+/**
+ * Team notification interface
+ */
+export interface TeamNotification {
+  id: string;
+  teamId: string;
+  userId: string;
+  type: string;
+  title: string;
+  message: string;
+  data?: Record<string, unknown>;
+  read: boolean;
+  createdAt: number;
+  expiresAt?: number;
+}
+
+/**
+ * Collaboration event interface
+ */
+export interface CollaborationEvent {
+  id: string;
+  type: string;
+  teamId: string;
+  userId: string;
+  sessionId?: string;
+  data: Record<string, unknown>;
+  timestamp: number;
+  metadata?: Record<string, unknown>;
+}
 
 // =============================================================================
 // Core Team Types
@@ -68,7 +122,7 @@ export interface TeamSettings {
 /**
  * Extended team information with computed fields
  */
-export interface TeamInfo extends Team {
+export interface TeamInfo extends DBTeam {
   memberCount: number;
   activeSessions: number;
   totalSessions: number;
@@ -92,7 +146,7 @@ export type TeamMemberStatus = 'active' | 'inactive' | 'pending' | 'suspended';
 /**
  * Extended team member information
  */
-export interface TeamMemberInfo extends TeamMember {
+export interface TeamMemberInfo extends Omit<DBTeamMember, 'permissions'> {
   user: Pick<User, 'display_name' | 'email' | 'last_active_at'>;
   invitedBy?: Pick<User, 'display_name' | 'email'>;
   sessionCount: number;

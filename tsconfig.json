@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "composite": true,
+    "declaration": true,
+    "declarationMap": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./dist/.tsbuildinfo"
+  },
+  "references": [
+    { "path": "./packages/types" },
+    { "path": "./packages/validation" },
+    { "path": "./packages/ipc" },
+    { "path": "./packages/database" },
+    { "path": "./apps/electron-main" },
+    { "path": "./apps/electron-renderer" }
+  ],
+  "files": [],
+  "include": []
+}

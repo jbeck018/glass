@@ -6,7 +6,7 @@
  */
 
 import type { 
-  User, Session, Team, TeamMember, CollaborationSession,
+  User, Team, TeamMember, CollaborationSession,
   PromptPreset, OllamaModel, WhisperModel, ProviderSettings 
 } from '../database/schema';
 

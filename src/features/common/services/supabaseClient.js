@@ -40,9 +40,48 @@ class SupabaseClient {
 
         try {
             // Get configuration from environment or config
-            const supabaseUrl = config.url || process.env.SUPABASE_URL || 'http://127.0.0.1:54321';
-            const supabaseAnonKey = config.anonKey || process.env.SUPABASE_ANON_KEY || 'your-anon-key';
+            const supabaseUrl = config.url || process.env.SUPABASE_URL;
+            const supabaseAnonKey = config.anonKey || process.env.SUPABASE_ANON_KEY;
 
+            // Check if we have valid configuration for production Supabase
+            const hasValidConfig = supabaseUrl && 
+                                  supabaseAnonKey && 
+                                  supabaseUrl !== 'https://your-project-ref.supabase.co' &&
+                                  supabaseAnonKey !== 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.your-anon-key';
+
+            if (!hasValidConfig) {
+                // Use local development defaults for Supabase local development
+                const localUrl = 'http://127.0.0.1:54321';
+                const localKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
+                
+                console.log('[SupabaseClient] No production Supabase config found, using local development settings');
+                console.log('[SupabaseClient] Local Supabase should be running on http://127.0.0.1:54321');
+                
+                // Use local development values
+                const finalUrl = supabaseUrl || localUrl;
+                const finalKey = supabaseAnonKey || localKey;
+                
+                return this.initializeClient(finalUrl, finalKey, config.options);
+            }
+
+            return this.initializeClient(supabaseUrl, supabaseAnonKey, config.options);
+            
+        } catch (error) {
+            console.error('[SupabaseClient] Initialization failed:', error);
+            console.warn('[SupabaseClient] Supabase unavailable - app will use SQLite only');
+            this.initialized = false;
+            // Don't throw error here - allow app to continue with SQLite
+            return;
+        }
+    }
+
+    /**
+     * Internal method to initialize the client
+     */
+    async initializeClient(supabaseUrl, supabaseAnonKey, additionalOptions = {}) {
+        try {
+            console.log(`[SupabaseClient] Initializing client with URL: ${supabaseUrl}`);
+            
             // Create Supabase client with optimized settings for Electron
             this.client = createClient(supabaseUrl, supabaseAnonKey, {
                 auth: {
@@ -63,7 +102,7 @@ class SupabaseClient {
                     }
                 },
                 // Custom fetch for Electron environment
-                ...(config.options || {})
+                ...(additionalOptions || {})
             });
 
             // Set up authentication state listener
@@ -95,21 +134,38 @@ class SupabaseClient {
                 });
             });
 
-            // Restore session if available
-            const { data, error } = await this.client.auth.getSession();
-            if (error) {
-                console.warn('[SupabaseClient] Error restoring session:', error);
-            } else if (data.session) {
-                console.log('[SupabaseClient] Session restored for user:', data.session.user.email);
+            // Test connection with a health check
+            try {
+                const { data, error } = await this.client.auth.getSession();
+                if (error) {
+                    console.warn('[SupabaseClient] Error restoring session:', error);
+                } else if (data.session) {
+                    console.log('[SupabaseClient] Session restored for user:', data.session.user.email);
+                }
+            } catch (connectionError) {
+                // Connection failed - likely local Supabase not running
+                console.warn('[SupabaseClient] Connection test failed:', connectionError.message);
+                console.warn('[SupabaseClient] Supabase appears to be unavailable - continuing without');
+                this.initialized = false;
+                return;
             }
 
             this.initialized = true;
             console.log('[SupabaseClient] Initialized successfully');
             
         } catch (error) {
-            console.error('[SupabaseClient] Initialization failed:', error);
-            throw error;
+            console.error('[SupabaseClient] Client initialization failed:', error);
+            this.initialized = false;
+            // Don't throw - allow app to continue with SQLite
         }
+    }
+
+    /**
+     * Check if Supabase is available and initialized
+     * @returns {boolean} Availability status
+     */
+    isAvailable() {
+        return this.initialized && this.client !== null;
     }
 
     /**
@@ -117,8 +173,8 @@ class SupabaseClient {
      * @returns {Object} Supabase client
      */
     getClient() {
-        if (!this.client) {
-            throw new Error("Supabase client has not been initialized. Call initialize() first.");
+        if (!this.isAvailable()) {
+            throw new Error("Supabase client is not available. Use SQLite fallback instead.");
         }
         return this.client;
     }
@@ -424,8 +480,13 @@ class SupabaseClient {
      * @returns {boolean} Connection status
      */
     async healthCheck() {
+        if (!this.isAvailable()) {
+            return false;
+        }
+        
         try {
-            const { data, error } = await this.client.from('schema_migrations').select('version').limit(1);
+            // Try a simple query that should always work
+            const { error } = await this.client.from('schema_migrations').select('version').limit(1);
             return !error;
         } catch (error) {
             console.error('[SupabaseClient] Health check failed:', error);
