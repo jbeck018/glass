@@ -1,10 +1,13 @@
 /**
- * AI Provider Interface Types for MindStream Glass
+ * Comprehensive TypeScript interfaces for AI Provider System
+ * Provides type safety for all provider operations, streaming, and health monitoring
  * 
  * Defines type-safe interfaces for all AI providers including
  * LLM providers (OpenAI, Anthropic, Google Gemini, Ollama)
  * and STT providers (Deepgram, Whisper)
  */
+
+import { EventEmitter } from 'events';
 
 // =============================================================================
 // Base AI Provider Types
@@ -717,3 +720,441 @@ export interface ProviderManager {
    */
   cleanup(): Promise<void>;
 }
+
+// =============================================================================
+// Factory and Advanced Types for Migration
+// =============================================================================
+
+/**
+ * Model option with enhanced type safety
+ */
+export interface FactoryModelOption {
+  /** Unique model identifier */
+  id: string;
+  /** Human-readable model name */
+  name: string;
+  /** Model description */
+  description?: string;
+  /** Model size information */
+  size?: string;
+  /** Model capabilities */
+  capabilities?: {
+    text?: boolean;
+    vision?: boolean;
+    functions?: boolean;
+    streaming?: boolean;
+    maxTokens?: number;
+    systemPrompts?: boolean;
+  };
+}
+
+/**
+ * Provider factory configuration
+ */
+export interface FactoryProviderConfig {
+  /** Provider display name */
+  name: string;
+  /** Provider handler function */
+  handler: () => any;
+  /** Available LLM models */
+  llmModels: FactoryModelOption[];
+  /** Available STT models */
+  sttModels: FactoryModelOption[];
+  /** Base URL for custom providers */
+  baseUrl?: string;
+  /** API key for custom providers */
+  apiKey?: string;
+  /** Additional configuration */
+  config?: Record<string, any>;
+  /** Mark as custom provider */
+  isCustom?: boolean;
+}
+
+/**
+ * Provider registry mapping
+ */
+export type FactoryProviderRegistry = Record<string, FactoryProviderConfig>;
+
+/**
+ * Provider class interface for validation
+ */
+export interface ProviderClass {
+  new (): any;
+  /** Static validation method */
+  validateApiKey(key: string, options?: any): Promise<ProviderValidationResult>;
+  /** Optional health check method */
+  healthCheck?(options: any): Promise<ProviderValidationResult>;
+}
+
+/**
+ * Validation result from providers
+ */
+export interface ProviderValidationResult {
+  /** Validation success status */
+  success: boolean;
+  /** Error message if validation failed */
+  error?: string;
+  /** Available models if validation succeeded */
+  models?: string[];
+  /** Additional details */
+  details?: Record<string, any>;
+}
+
+/**
+ * Content part for multimodal messages
+ */
+export type FactoryContentPart = 
+  | string
+  | {
+      /** Inline data for images/media */
+      inlineData: {
+        mimeType: string;
+        data: string;
+      };
+    }
+  | {
+      /** Text content */
+      type: 'text';
+      text: string;
+    }
+  | {
+      /** Image URL content */
+      type: 'image_url';
+      image_url: {
+        url: string;
+      };
+    };
+
+/**
+ * Chat message structure for factory
+ */
+export interface FactoryChatMessage {
+  /** Message role */
+  role: 'system' | 'user' | 'assistant';
+  /** Message content */
+  content: string | FactoryContentPart[];
+}
+
+/**
+ * STT options with enhanced typing
+ */
+export interface FactorySTTOptions {
+  /** API key */
+  apiKey: string;
+  /** Model identifier */
+  model?: string;
+  /** Language code */
+  language?: string;
+  /** Event callbacks */
+  callbacks?: FactorySTTCallbacks;
+  /** Additional prompt for transcription */
+  prompt?: string;
+  /** Use Portkey proxy (OpenAI specific) */
+  usePortkey?: boolean;
+  /** Portkey virtual key */
+  portkeyVirtualKey?: string;
+  /** Additional provider-specific options */
+  [key: string]: any;
+}
+
+/**
+ * STT event callbacks with proper typing
+ */
+export interface FactorySTTCallbacks {
+  /** Message received callback */
+  onmessage?: (message: FactorySTTMessage) => void;
+  /** Error callback */
+  onerror?: (error: Error) => void;
+  /** Close callback */
+  onclose?: (event: any) => void;
+}
+
+/**
+ * STT message structure with provider info
+ */
+export interface FactorySTTMessage {
+  /** Message type */
+  type: string;
+  /** Provider identifier */
+  provider?: string;
+  /** Message status */
+  status?: string;
+  /** Audio data if applicable */
+  audio?: string;
+  /** Transcription data */
+  [key: string]: any;
+}
+
+/**
+ * STT session interface with proper methods
+ */
+export interface FactorySTTSession {
+  /** Send realtime audio input */
+  sendRealtimeInput(audioData: string | Buffer): void;
+  /** Keep session alive */
+  keepAlive?(): void;
+  /** Close session */
+  close(): void;
+}
+
+/**
+ * LLM options for factory
+ */
+export interface FactoryLLMOptions {
+  /** API key */
+  apiKey: string;
+  /** Model identifier */
+  model?: string;
+  /** Temperature setting */
+  temperature?: number;
+  /** Maximum tokens to generate */
+  maxTokens?: number;
+  /** Use Portkey proxy (OpenAI specific) */
+  usePortkey?: boolean;
+  /** Portkey virtual key */
+  portkeyVirtualKey?: string;
+  /** Base URL for custom providers */
+  baseUrl?: string;
+  /** Additional provider-specific options */
+  [key: string]: any;
+}
+
+/**
+ * LLM response structure from factory
+ */
+export interface FactoryLLMResponse {
+  response: {
+    /** Get response text */
+    text(): string;
+  };
+  /** Raw provider response */
+  raw?: any;
+}
+
+/**
+ * Chat response structure from factory
+ */
+export interface FactoryChatResponse {
+  /** Response content */
+  content: string;
+  /** Raw provider response */
+  raw?: any;
+}
+
+/**
+ * LLM provider interface from factory
+ */
+export interface FactoryLLMProvider {
+  /** Generate content from parts */
+  generateContent(parts: FactoryContentPart[]): Promise<FactoryLLMResponse>;
+  /** Chat with messages */
+  chat(messages: FactoryChatMessage[]): Promise<FactoryChatResponse>;
+}
+
+/**
+ * Streaming LLM provider interface from factory
+ */
+export interface FactoryStreamingLLMProvider {
+  /** Stream chat responses */
+  streamChat(messages: FactoryChatMessage[]): Promise<Response>;
+}
+
+/**
+ * Available providers structure
+ */
+export interface AvailableProviders {
+  /** Available STT providers */
+  stt: string[];
+  /** Available LLM providers */
+  llm: string[];
+}
+
+/**
+ * Provider factory interface with enhanced type safety
+ */
+export interface AIProviderFactory {
+  /** All provider configurations */
+  PROVIDERS: FactoryProviderRegistry;
+  
+  /** Create STT instance */
+  createSTT(provider: string, options: FactorySTTOptions): FactorySTTSession;
+  
+  /** Create LLM instance */
+  createLLM(provider: string, options: FactoryLLMOptions): FactoryLLMProvider;
+  
+  /** Create streaming LLM instance */
+  createStreamingLLM(provider: string, options: FactoryLLMOptions): FactoryStreamingLLMProvider;
+  
+  /** Get provider class */
+  getProviderClass(providerId: string): ProviderClass | null;
+  
+  /** Get available providers */
+  getAvailableProviders(): AvailableProviders;
+  
+  /** Get all providers (built-in + custom) */
+  getAllProviders(): FactoryProviderRegistry;
+  
+  /** Register custom provider */
+  registerCustomProvider(
+    id: string,
+    name: string,
+    baseUrl: string,
+    apiKey: string,
+    llmModels?: FactoryModelOption[],
+    sttModels?: FactoryModelOption[],
+    config?: Record<string, any>
+  ): boolean;
+  
+  /** Unregister custom provider */
+  unregisterCustomProvider(id: string): boolean;
+  
+  /** Get custom providers only */
+  getCustomProviders(): FactoryProviderRegistry;
+  
+  /** Update models for custom provider */
+  updateCustomProviderModels(
+    id: string,
+    llmModels?: FactoryModelOption[],
+    sttModels?: FactoryModelOption[]
+  ): boolean;
+  
+  /** Check if provider is custom */
+  isCustomProvider(id: string): boolean;
+}
+
+/**
+ * Health monitoring configuration
+ */
+export interface HealthMonitoringConfig {
+  /** Check interval in milliseconds */
+  interval: number;
+  /** Request timeout in milliseconds */
+  timeout: number;
+  /** Number of retry attempts */
+  retryAttempts: number;
+  /** Delay between retries in milliseconds */
+  retryDelay: number;
+}
+
+/**
+ * Health summary statistics
+ */
+export interface HealthSummary {
+  /** Total number of providers */
+  total: number;
+  /** Number of healthy providers */
+  healthy: number;
+  /** Number of unhealthy providers */
+  unhealthy: number;
+  /** Percentage of healthy providers */
+  healthyPercentage: number;
+  /** Last update timestamp */
+  lastUpdated: string;
+  /** Provider health details */
+  providers: Record<string, ProviderHealthStatus>;
+}
+
+/**
+ * Provider health status with enhanced details
+ */
+export interface ProviderHealthStatus {
+  /** Provider identifier */
+  providerId: string;
+  /** Is provider healthy */
+  healthy: boolean;
+  /** Response latency in milliseconds */
+  latency: number;
+  /** Last health check timestamp */
+  lastChecked: string;
+  /** Number of attempts made */
+  attempts: number;
+  /** Error message if unhealthy */
+  error: string | null;
+  /** Available models */
+  models: string[];
+  /** Additional health details */
+  details: Record<string, any>;
+}
+
+/**
+ * Installation progress for models/services
+ */
+export interface InstallationProgress {
+  /** Installation stage */
+  stage: string;
+  /** Progress message */
+  message: string;
+  /** Progress percentage */
+  progress: number;
+  /** Model being installed */
+  model?: string;
+  /** Installation status */
+  status?: string;
+}
+
+/**
+ * Service status for local AI services
+ */
+export interface LocalServiceStatus {
+  /** Is service installed */
+  installed: boolean;
+  /** Is service running */
+  running: boolean;
+  /** Available models */
+  models: string[];
+  /** Service version */
+  version?: string;
+  /** Additional status details */
+  details?: Record<string, any>;
+}
+
+/**
+ * Provider event types for typed event emitter
+ */
+export interface ProviderEvents {
+  /** Provider health changed */
+  'provider-healthy': [ProviderHealthStatus];
+  'provider-unhealthy': [ProviderHealthStatus];
+  /** Health monitoring events */
+  'monitoring-started': [];
+  'monitoring-stopped': [];
+  'health-check-completed': [HealthSummary];
+  'health-check-error': [Error];
+  'health-status-reset': [];
+  /** Installation events */
+  'install-progress': [InstallationProgress];
+  'installation-complete': [];
+  'model-download-complete': [{ modelId: string }];
+  'model-pull-complete': [{ model: string }];
+  'model-warmed-up': [{ model: string }];
+  /** Error events */
+  'error': [{ errorType: string; error: string; [key: string]: any }];
+  /** State change events */
+  'state-changed': [{ installed: boolean; running: boolean; models: number; loadedModels: string[] }];
+}
+
+/**
+ * Typed event emitter for providers
+ */
+export interface TypedProviderEventEmitter extends EventEmitter {
+  on<K extends keyof ProviderEvents>(event: K, listener: (...args: ProviderEvents[K]) => void): this;
+  emit<K extends keyof ProviderEvents>(event: K, ...args: ProviderEvents[K]): boolean;
+  once<K extends keyof ProviderEvents>(event: K, listener: (...args: ProviderEvents[K]) => void): this;
+  off<K extends keyof ProviderEvents>(event: K, listener: (...args: ProviderEvents[K]) => void): this;
+}
+
+/**
+ * Utility types for provider system
+ */
+export type ProviderType<T extends string> = T extends `${infer Provider}-${string}` ? Provider : T;
+
+export type ProviderResult<T> = {
+  success: true;
+  data: T;
+} | {
+  success: false;
+  error: string;
+  details?: Record<string, any>;
+};
+
+export type AsyncProviderOperation<T> = () => Promise<ProviderResult<T>>;

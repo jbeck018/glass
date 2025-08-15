@@ -9,6 +9,9 @@
 // Database types
 export * from './database/schema';
 
+// Repository types
+export * from './repository/index';
+
 // IPC communication types
 export * from './ipc/channels';
 
