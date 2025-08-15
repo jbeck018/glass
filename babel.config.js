@@ -1,6 +1,6 @@
 /**
  * Babel Configuration for MindStream Glass Tests
- * Enables ES6+ features in Jest test environment
+ * Enables ES6+ features and TypeScript support in Jest test environment
  */
 
 module.exports = {
@@ -11,6 +11,12 @@ module.exports = {
         targets: {
           node: 'current'
         }
+      }
+    ],
+    [
+      '@babel/preset-typescript',
+      {
+        allowDeclareFields: true
       }
     ]
   ],
@@ -27,6 +33,12 @@ module.exports = {
             targets: {
               node: 'current'
             }
+          }
+        ],
+        [
+          '@babel/preset-typescript',
+          {
+            allowDeclareFields: true
           }
         ]
       ]

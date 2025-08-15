@@ -1,4 +1,5 @@
 const sqliteRepository = require('./sqlite.repository');
+const pgliteRepository = require('./pglite.repository');
 const SupabaseSessionRepository = require('../supabase/sessionRepository');
 const { supabaseClient } = require('../../services/supabaseClient');
 
@@ -8,6 +9,7 @@ let supabaseRepository = null;
 // Database provider constants
 const DB_PROVIDERS = {
     SQLITE: 'sqlite',
+    PGLITE: 'pglite',
     SUPABASE: 'supabase'
 };
 
@@ -22,8 +24,15 @@ function getConfiguredProvider() {
     
     if (provider === DB_PROVIDERS.SUPABASE) {
         return DB_PROVIDERS.SUPABASE;
+    } else if (provider === DB_PROVIDERS.PGLITE) {
+        return DB_PROVIDERS.PGLITE;
     } else if (provider === DB_PROVIDERS.SQLITE) {
         return DB_PROVIDERS.SQLITE;
+    }
+    
+    // Default to PGLite for new installs
+    if (provider === 'auto') {
+        return process.env.USE_SQLITE === 'true' ? DB_PROVIDERS.SQLITE : DB_PROVIDERS.PGLITE;
     }
     
     // Auto-detection based on auth state
@@ -37,23 +46,24 @@ function getBaseRepository() {
     if (configuredProvider === DB_PROVIDERS.SUPABASE) {
         // Check if Supabase is actually available
         if (!supabaseClient.isAvailable()) {
-            console.warn('[SessionRepository] Supabase configured but not available, falling back to SQLite');
-            return sqliteRepository;
+            console.warn('[SessionRepository] Supabase configured but not available, falling back to PGLite');
+            return pgliteRepository;
         }
         
         if (!supabaseRepository) {
             supabaseRepository = new SupabaseSessionRepository();
         }
         return supabaseRepository;
+    } else if (configuredProvider === DB_PROVIDERS.PGLITE) {
+        return pgliteRepository;
     } else if (configuredProvider === DB_PROVIDERS.SQLITE) {
         return sqliteRepository;
     }
     
-    // Auto-detection logic (existing behavior)
+    // Auto-detection logic
     if (!authService) {
-        // Fallback or error if authService is not set, to prevent crashes.
-        // During initial load, it might not be set, so we default to sqlite.
-        return sqliteRepository;
+        // Fallback during initial load - default to PGLite for new installations
+        return pgliteRepository;
     }
     
     const user = authService.getCurrentUser();
@@ -65,8 +75,8 @@ function getBaseRepository() {
         if (useSupabase) {
             // Check if Supabase is actually available
             if (!supabaseClient.isAvailable()) {
-                console.warn('[SessionRepository] Supabase migration enabled but Supabase not available, using SQLite');
-                return sqliteRepository;
+                console.warn('[SessionRepository] Supabase migration enabled but Supabase not available, using PGLite');
+                return pgliteRepository;
             }
             
             if (!supabaseRepository) {
@@ -74,47 +84,71 @@ function getBaseRepository() {
             }
             return supabaseRepository;
         } else {
-            return sqliteRepository;
+            // Use PGLite by default instead of SQLite
+            return process.env.USE_SQLITE === 'true' ? sqliteRepository : pgliteRepository;
         }
     }
     
-    return sqliteRepository;
+    // Default to PGLite for better PostgreSQL compatibility
+    return pgliteRepository;
 }
 
-// The adapter layer that injects the UID
+// The adapter layer that injects the UID and handles async operations
 const sessionRepositoryAdapter = {
     setAuthService, // Expose the setter
 
-    getById: (id) => getBaseRepository().getById(id),
-    
-    create: (type = 'ask') => {
-        const uid = authService.getCurrentUserId();
-        return getBaseRepository().create(uid, type);
+    getById: async (id) => {
+        const repository = getBaseRepository();
+        return await repository.getById(id);
     },
     
-    getAllByUserId: () => {
+    create: async (type = 'ask') => {
         const uid = authService.getCurrentUserId();
-        return getBaseRepository().getAllByUserId(uid);
+        const repository = getBaseRepository();
+        return await repository.create(uid, type);
     },
-
-    updateTitle: (id, title) => getBaseRepository().updateTitle(id, title),
     
-    deleteWithRelatedData: (id) => getBaseRepository().deleteWithRelatedData(id),
-
-    end: (id) => getBaseRepository().end(id),
-
-    updateType: (id, type) => getBaseRepository().updateType(id, type),
-
-    touch: (id) => getBaseRepository().touch(id),
-
-    getOrCreateActive: (requestedType = 'ask') => {
+    getAllByUserId: async () => {
         const uid = authService.getCurrentUserId();
-        return getBaseRepository().getOrCreateActive(uid, requestedType);
+        const repository = getBaseRepository();
+        return await repository.getAllByUserId(uid);
     },
 
-    endAllActiveSessions: () => {
+    updateTitle: async (id, title) => {
+        const repository = getBaseRepository();
+        return await repository.updateTitle(id, title);
+    },
+    
+    deleteWithRelatedData: async (id) => {
+        const repository = getBaseRepository();
+        return await repository.deleteWithRelatedData(id);
+    },
+
+    end: async (id) => {
+        const repository = getBaseRepository();
+        return await repository.end(id);
+    },
+
+    updateType: async (id, type) => {
+        const repository = getBaseRepository();
+        return await repository.updateType(id, type);
+    },
+
+    touch: async (id) => {
+        const repository = getBaseRepository();
+        return await repository.touch(id);
+    },
+
+    getOrCreateActive: async (requestedType = 'ask') => {
         const uid = authService.getCurrentUserId();
-        return getBaseRepository().endAllActiveSessions(uid);
+        const repository = getBaseRepository();
+        return await repository.getOrCreateActive(uid, requestedType);
+    },
+
+    endAllActiveSessions: async () => {
+        const uid = authService.getCurrentUserId();
+        const repository = getBaseRepository();
+        return await repository.endAllActiveSessions(uid);
     },
 };
 

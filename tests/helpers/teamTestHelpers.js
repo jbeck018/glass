@@ -84,12 +84,37 @@ const mockServices = {
       ...overrides
     };
     
-    // Set default implementations
-    mockService.createTeam.mockResolvedValue(testUtils.createMockTeam());
-    mockService.getUserTeams.mockResolvedValue([testUtils.createMockTeam()]);
+    // Set default implementations with inline mock data
+    const mockTeam = {
+      id: 'team-123',
+      name: 'Test Team',
+      slug: 'test-team',
+      created_by: 'user-123',
+      billing_plan: 'starter',
+      settings: {
+        session_sharing_default: 'private',
+        ai_provider_sharing: true,
+        knowledge_base_enabled: true,
+        real_time_collaboration: true
+      },
+      created_at: new Date(),
+      updated_at: new Date()
+    };
+    
+    const mockTeamMember = {
+      id: 'member-123',
+      team_id: 'team-123',
+      user_id: 'user-123',
+      role: 'member',
+      joined_at: new Date(),
+      last_active: new Date()
+    };
+    
+    mockService.createTeam.mockResolvedValue(mockTeam);
+    mockService.getUserTeams.mockResolvedValue([mockTeam]);
     mockService.getTeamDetails.mockResolvedValue({
-      ...testUtils.createMockTeam(),
-      members: [testUtils.createMockTeamMember()],
+      ...mockTeam,
+      members: [mockTeamMember],
       stats: { member_count: 1, session_count: 0 }
     });
     
@@ -113,13 +138,29 @@ const mockServices = {
       hasPermission: jest.fn(),
       getTeamStats: jest.fn(),
       updateMemberActivity: jest.fn(),
-      client: testUtils.createMockDatabaseClient(),
+      client: {
+        query: jest.fn(),
+        insert: jest.fn(),
+        update: jest.fn(),
+        delete: jest.fn(),
+        transaction: jest.fn(),
+        close: jest.fn()
+      },
       ...overrides
     };
     
     // Set default implementations
-    mockRepo.createTeam.mockResolvedValue(testUtils.createMockTeam());
-    mockRepo.findById.mockResolvedValue(testUtils.createMockTeam());
+    const mockTeam = {
+      id: 'team-123',
+      name: 'Test Team',
+      slug: 'test-team',
+      created_by: 'user-123',
+      billing_plan: 'starter',
+      created_at: new Date()
+    };
+    
+    mockRepo.createTeam.mockResolvedValue(mockTeam);
+    mockRepo.findById.mockResolvedValue(mockTeam);
     mockRepo.getUserRole.mockResolvedValue({ role: 'member', permissions: [] });
     mockRepo.hasPermission.mockResolvedValue(true);
     
@@ -324,7 +365,11 @@ const performanceHelpers = {
 const securityHelpers = {
   // Create user with different tenant
   createUserWithDifferentTenant: (tenantId = 'different-tenant') => ({
-    ...testUtils.createMockUser(),
+    id: 'user-123',
+    email: 'test@example.com',
+    display_name: 'Test User',
+    is_active: true,
+    created_at: new Date(),
     tenant_id: tenantId
   }),
   
@@ -350,10 +395,114 @@ const securityHelpers = {
     expect(result).toBeDefined();
     
     // User without permission should fail
-    await testUtils.expectErrorThrown(
-      () => operation(userWithoutPermission),
-      'Insufficient permissions'
-    );
+    try {
+      await operation(userWithoutPermission);
+      throw new Error('Expected operation to fail due to insufficient permissions');
+    } catch (error) {
+      expect(error.message).toContain('Insufficient permissions');
+    }
+  }
+};
+
+/**
+ * Test utilities (replicated from global testUtils for team tests)
+ */
+const testUtils = {
+  // Helper to create mock user
+  createMockUser: (overrides = {}) => ({
+    id: 'user-123',
+    email: 'test@example.com',
+    display_name: 'Test User',
+    is_active: true,
+    created_at: new Date(),
+    ...overrides
+  }),
+  
+  // Helper to create mock team
+  createMockTeam: (overrides = {}) => ({
+    id: 'team-123',
+    name: 'Test Team',
+    slug: 'test-team',
+    created_by: 'user-123',
+    billing_plan: 'starter',
+    settings: {
+      session_sharing_default: 'private',
+      ai_provider_sharing: true,
+      knowledge_base_enabled: true,
+      real_time_collaboration: true
+    },
+    created_at: new Date(),
+    ...overrides
+  }),
+  
+  // Helper to create mock team member
+  createMockTeamMember: (overrides = {}) => ({
+    id: 'member-123',
+    team_id: 'team-123',
+    user_id: 'user-123',
+    role: 'member',
+    permissions: [
+      { resource: 'sessions', actions: ['read', 'write'] },
+      { resource: 'team', actions: ['read'] }
+    ],
+    joined_at: new Date(),
+    last_active: new Date(),
+    ...overrides
+  }),
+  
+  // Helper to create mock invitation
+  createMockInvitation: (overrides = {}) => ({
+    id: 'invitation-123',
+    team_id: 'team-123',
+    email: 'invite@example.com',
+    role: 'member',
+    invited_by: 'user-123',
+    token: 'invitation-token-123',
+    expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    created_at: new Date(),
+    ...overrides
+  }),
+  
+  // Helper to create mock database client
+  createMockDatabaseClient: () => ({
+    query: jest.fn(),
+    insert: jest.fn(),
+    update: jest.fn(),
+    delete: jest.fn(),
+    transaction: jest.fn(),
+    close: jest.fn()
+  }),
+  
+  // Helper to wait for async operations
+  wait: (ms = 0) => new Promise(resolve => setTimeout(resolve, ms)),
+  
+  // Helper to assert error thrown
+  expectErrorThrown: async (fn, expectedMessage) => {
+    try {
+      await fn();
+      throw new Error('Expected function to throw an error');
+    } catch (error) {
+      expect(error.message).toContain(expectedMessage);
+    }
+  },
+  
+  // Helper to create mock IPC event
+  createMockIpcEvent: () => ({
+    sender: {
+      send: jest.fn(),
+      webContents: {
+        send: jest.fn()
+      }
+    }
+  }),
+  
+  // Helper for performance testing
+  measurePerformance: async (fn, expectedMaxTime = 1000) => {
+    const start = Date.now();
+    const result = await fn();
+    const duration = Date.now() - start;
+    expect(duration).toBeLessThan(expectedMaxTime);
+    return { result, duration };
   }
 };
 
@@ -363,5 +512,6 @@ module.exports = {
   testDataGenerators,
   assertionHelpers,
   performanceHelpers,
-  securityHelpers
+  securityHelpers,
+  testUtils
 };

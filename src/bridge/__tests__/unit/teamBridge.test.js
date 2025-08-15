@@ -4,12 +4,12 @@
  */
 
 const { ipcMain, BrowserWindow } = require('electron');
-const teamBridge = require('../../teamBridge');
+const teamBridge = require('../../teamBridge.ts');
 const teamService = require('../../../features/team/services/teamService');
 const teamPermissionService = require('../../../features/team/services/teamPermissionService');
 const teamAnalyticsService = require('../../../features/team/services/teamAnalyticsService');
 const authService = require('../../../features/common/services/authService');
-const { testDataGenerators, assertionHelpers } = require('../../../tests/helpers/teamTestHelpers');
+const { testDataGenerators, assertionHelpers } = require('../../../../tests/helpers/teamTestHelpers');
 
 // Mock all dependencies
 jest.mock('../../../features/team/services/teamService');

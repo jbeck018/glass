@@ -18,12 +18,12 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": false,
+    "composite": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./dist/.tsbuildinfo-main",
     
     // Node.js specific
     "types": ["node", "electron"],
-    
-    // Electron main process doesn't need DOM types
-    "lib": ["ES2022"],
     
     // Path mapping for packages
     "baseUrl": ".",

@@ -9,10 +9,10 @@ module.exports = {
   
   // Test file patterns
   testMatch: [
-    '**/__tests__/**/*.js',
-    '**/tests/integration/**/*.test.js',
-    '**/tests/e2e/**/*.test.js',
-    '**/?(*.)+(spec|test).js'
+    '**/__tests__/**/*.{js,ts}',
+    '**/tests/integration/**/*.test.{js,ts}',
+    '**/tests/e2e/**/*.test.{js,ts}',
+    '**/?(*.)+(spec|test).{js,ts}'
   ],
   
   // Files to ignore during testing
@@ -43,7 +43,15 @@ module.exports = {
     '^@features/(.*)$': '<rootDir>/src/features/$1',
     '^@ui/(.*)$': '<rootDir>/src/ui/$1',
     '^@bridge/(.*)$': '<rootDir>/src/bridge/$1',
-    '^@tests/(.*)$': '<rootDir>/tests/$1'
+    '^@tests/(.*)$': '<rootDir>/tests/$1',
+    '^@mindstream/types$': '<rootDir>/packages/types/src/index',
+    '^@mindstream/types/(.*)$': '<rootDir>/packages/types/src/$1',
+    '^@mindstream/validation$': '<rootDir>/packages/validation/src/index',
+    '^@mindstream/validation/(.*)$': '<rootDir>/packages/validation/src/$1',
+    '^@mindstream/ipc$': '<rootDir>/packages/ipc/src/index',
+    '^@mindstream/ipc/(.*)$': '<rootDir>/packages/ipc/src/$1',
+    '^@mindstream/database$': '<rootDir>/packages/database/src/index',
+    '^@mindstream/database/(.*)$': '<rootDir>/packages/database/src/$1'
   },
   
   // Coverage configuration
@@ -59,13 +67,17 @@ module.exports = {
   
   // Coverage collection patterns
   collectCoverageFrom: [
-    'src/**/*.js',
+    'src/**/*.{js,ts}',
+    'packages/**/src/**/*.{js,ts}',
     '!src/index.js',
     '!src/preload.js',
     '!src/ui/assets/**',
     '!src/**/__tests__/**',
-    '!src/**/*.test.js',
-    '!src/**/*.spec.js'
+    '!src/**/*.test.{js,ts}',
+    '!src/**/*.spec.{js,ts}',
+    '!packages/**/*.test.{js,ts}',
+    '!packages/**/*.spec.{js,ts}',
+    '!packages/**/dist/**'
   ],
   
   // Coverage thresholds
@@ -96,13 +108,33 @@ module.exports = {
   
   // Globals available in tests
   globals: {
-    'NODE_ENV': 'test'
+    'NODE_ENV': 'test',
+    'ts-jest': {
+      useESM: false,
+      tsconfig: {
+        module: 'commonjs',
+        target: 'es2022',
+        moduleResolution: 'node'
+      }
+    }
   },
   
   // Transform configuration
   transform: {
-    '^.+\\.js$': 'babel-jest'
+    '^.+\\.js$': 'babel-jest',
+    '^.+\\.ts$': 'ts-jest'
   },
+  
+  // ts-jest configuration
+  preset: 'ts-jest/presets/js-with-babel',
+  
+  // Type checking configuration
+  extensionsToTreatAsEsm: ['.ts'],
+  
+  // Ignore transformation for specific patterns
+  transformIgnorePatterns: [
+    'node_modules/(?!(.*\\.mjs$))'
+  ],
   
   // Clear mocks between tests
   clearMocks: true,

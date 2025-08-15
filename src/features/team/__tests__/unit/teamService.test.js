@@ -3,8 +3,8 @@
  * Comprehensive tests for team management business logic
  */
 
-const TeamService = require('../../services/teamService');
-const { mockServices, testDataGenerators, assertionHelpers } = require('../../../../tests/helpers/teamTestHelpers');
+const { TeamService } = require('../../services/teamService');
+const { mockServices, testDataGenerators, assertionHelpers, testUtils } = require('../../../../../tests/helpers/teamTestHelpers');
 
 describe('TeamService', () => {
   let teamService;

@@ -4,7 +4,7 @@
  */
 
 const TeamRepository = require('../../repositories/teamRepository');
-const { mockDatabaseResponses, testDataGenerators, assertionHelpers } = require('../../../../tests/helpers/teamTestHelpers');
+const { mockDatabaseResponses, testDataGenerators, assertionHelpers } = require('../../../../../tests/helpers/teamTestHelpers');
 
 describe('TeamRepository', () => {
   let teamRepo;
