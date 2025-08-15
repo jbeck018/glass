@@ -90,14 +90,11 @@ class HeaderTransitionManager {
 
         this._bootstrap();
 
-        // Failsafe: If no header is shown after 3 seconds, force show main header
+        // Failsafe: If no header is shown after 3 seconds, show welcome header
         setTimeout(() => {
             if (!this.currentHeaderType || this.currentHeaderType === null) {
-                console.warn('[HeaderController] No header shown after 3s, forcing main header');
-                this.transitionToMainHeader();
-            } else if (this.currentHeaderType !== 'main') {
-                console.warn('[HeaderController] Still showing non-main header after 3s:', this.currentHeaderType, ', forcing main header');
-                this.transitionToMainHeader();
+                console.warn('[HeaderController] No header shown after 3s, showing welcome header');
+                this.transitionToWelcomeHeader();
             }
         }, 3000);
 
@@ -144,9 +141,9 @@ class HeaderTransitionManager {
                 console.log('[HeaderController] Bootstrapping with initial user state:', userState);
                 await this.handleStateUpdate(userState);
             } catch (error) {
-                console.error('[HeaderController] Failed to get user state, forcing main header:', error);
-                await this._resizeForMain();
-                this.ensureHeader('main');
+                console.error('[HeaderController] Failed to get user state, showing welcome header:', error);
+                await this._resizeForWelcome();
+                this.ensureHeader('welcome');
             }
         } else {
             // Fallback for non-electron environment (testing/web)
@@ -179,15 +176,17 @@ class HeaderTransitionManager {
                     this.transitionToPermissionHeader();
                 }
             } else {
-                // If no providers are configured, still show main header (user can configure later)
-                console.log('[HeaderController] No providers configured, but showing main header anyway');
-                this.transitionToMainHeader();
+                // If no providers are configured, show the welcome header to prompt for setup.
+                console.log('[HeaderController] No providers configured, showing welcome header');
+                await this._resizeForWelcome();
+                this.ensureHeader('welcome');
             }
         } catch (error) {
             console.error('[HeaderController] Error in handleStateUpdate:', error);
-            // Fallback to main header on any error (better user experience)
-            console.log('[HeaderController] Falling back to main header due to error');
-            this.transitionToMainHeader();
+            // Fallback to welcome header on error (safer default)
+            console.log('[HeaderController] Falling back to welcome header due to error');
+            await this._resizeForWelcome();
+            this.ensureHeader('welcome');
         }
     }
 
