@@ -43,6 +43,7 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
+    "kysely": "^0.28.5",
     "typescript": "^5.3.3"
   },
   "keywords": [

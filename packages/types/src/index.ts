@@ -16,7 +16,21 @@ export * from './ipc/channels';
 export * from './ai/providers';
 
 // Team collaboration types
-export * from './team/index';
+export {
+  type Team,
+  type TeamMember,
+  type TeamInvitation,
+  type TeamSettings,
+  type TeamStatus,
+  type TeamActivityLog,
+  type TeamNotification,
+  type CollaborationEvent,
+  type TeamPermissions,
+  type TeamAnalytics,
+  // Export with aliases to avoid conflicts
+  type TeamRole as TeamMemberRole,
+  type Permission as TeamPermission
+} from './team/index';
 
 // =============================================================================
 // Common Utility Types
