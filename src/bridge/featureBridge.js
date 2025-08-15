@@ -1,15 +1,15 @@
 // src/bridge/featureBridge.js
 const { ipcMain, app, BrowserWindow } = require('electron');
-const settingsService = require('../features/settings/settingsService');
-const authService = require('../features/common/services/authService');
+const settingsService = require('../features/settings/settingsService').default;
+const authService = require('../features/common/services/authService').default;
 const whisperService = require('../features/common/services/whisperService');
 const ollamaService = require('../features/common/services/ollamaService');
 const modelStateService = require('../features/common/services/modelStateService');
 const shortcutsService = require('../features/shortcuts/shortcutsService');
 const presetRepository = require('../features/common/repositories/preset');
 const localAIManager = require('../features/common/services/localAIManager');
-const askService = require('../features/ask/askService');
-const listenService = require('../features/listen/listenService');
+const askService = require('../features/ask/askService').default;
+const listenService = require('../features/listen/listenService').default;
 const permissionService = require('../features/common/services/permissionService');
 const encryptionService = require('../features/common/services/encryptionService');
 

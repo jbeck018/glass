@@ -3,7 +3,7 @@
  * Provides basic team knowledge functionality with graceful degradation
  */
 
-const authService = require('../../common/services/authService');
+const authService = require('../../common/services/authService').default;
 
 class TeamKnowledgeService {
     constructor(teamRepository, knowledgeRepository) {

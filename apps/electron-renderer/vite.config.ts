@@ -17,7 +17,13 @@ export default defineConfig({
       output: {
         entryFileNames: '[name].js',
         chunkFileNames: '[name]-[hash].js',
-        assetFileNames: '[name].[ext]',
+        assetFileNames: (assetInfo) => {
+          // Keep HTML files at root level, not in subdirectories
+          if (assetInfo.name?.endsWith('.html')) {
+            return '[name].[ext]';
+          }
+          return '[name].[ext]';
+        },
       },
       external: ['electron'],
     },

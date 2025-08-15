@@ -3,7 +3,7 @@ const Store = require('electron-store');
 const { PROVIDERS, getProviderClass } = require('../ai/factory');
 const encryptionService = require('./encryptionService');
 const providerSettingsRepository = require('../repositories/providerSettings');
-const authService = require('./authService');
+const authService = require('./authService').default;
 const ollamaModelRepository = require('../repositories/ollamaModel');
 
 class ModelStateService extends EventEmitter {

@@ -1,137 +1,81 @@
-const esbuild = require('esbuild');
+const { execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
 /**
- * Simple renderer build script using esbuild
- * This handles both the old UI components and new React components
+ * Renderer build script for React components only
+ * Consolidates on React architecture, removing Lit/Web Components
+ * Uses Vite from the React app to build directly to public/build
  */
 
-const baseConfig = {
-    bundle: true,
-    platform: 'browser',
-    format: 'esm',
-    loader: { 
-        '.js': 'jsx',
-        '.ts': 'tsx', 
-        '.tsx': 'tsx',
-        '.css': 'css'
-    },
-    sourcemap: true,
-    external: ['electron'],
-    define: {
-        'process.env.NODE_ENV': `"${process.env.NODE_ENV || 'development'}"`,
-        'global': 'globalThis'
-    },
-    jsx: 'automatic',
-};
-
-// Ensure output directory exists
+const reactAppPath = path.join(__dirname, 'apps/electron-renderer');
 const outputDir = path.join(__dirname, 'public/build');
-if (!fs.existsSync(outputDir)) {
-    fs.mkdirSync(outputDir, { recursive: true });
+
+console.log('⚛️  Building React components with Vite...');
+
+// Check if React app structure exists
+const requiredFiles = [
+    'src/header.html',
+    'src/content.html',
+    'src/header-main.tsx',
+    'src/main.tsx'
+];
+
+for (const file of requiredFiles) {
+    const filePath = path.join(reactAppPath, file);
+    if (!fs.existsSync(filePath)) {
+        console.error(`❌ Required file not found: ${file}`);
+        process.exit(1);
+    }
 }
 
-const entryPoints = [];
+console.log('✅ Found all required React components');
 
-// Check if old UI components exist and add them
-const oldHeaderPath = path.join(__dirname, 'src/ui/app/HeaderController.js');
-const oldContentPath = path.join(__dirname, 'src/ui/app/PickleGlassApp.js');
-
-if (fs.existsSync(oldHeaderPath)) {
-    entryPoints.push({ in: oldHeaderPath, out: 'public/build/header' });
-    console.log('📄 Found legacy HeaderController.js');
-}
-
-if (fs.existsSync(oldContentPath)) {
-    entryPoints.push({ in: oldContentPath, out: 'public/build/content' });
-    console.log('📄 Found legacy PickleGlassApp.js');
-}
-
-// Check if new React components exist and add them
-const newHeaderPath = path.join(__dirname, 'apps/electron-renderer/src/header-main.tsx');
-const newContentPath = path.join(__dirname, 'apps/electron-renderer/src/main.tsx');
-
-if (fs.existsSync(newHeaderPath)) {
-    entryPoints.push({ in: newHeaderPath, out: 'public/build/header-new' });
-    console.log('⚛️  Found new React header-main.tsx');
-}
-
-if (fs.existsSync(newContentPath)) {
-    entryPoints.push({ in: newContentPath, out: 'public/build/content-new' });
-    console.log('⚛️  Found new React main.tsx');
-}
-
-if (entryPoints.length === 0) {
-    console.error('❌ No renderer entry points found!');
-    console.log('Looking for:');
-    console.log('  - Legacy: src/ui/app/HeaderController.js, src/ui/app/PickleGlassApp.js');
-    console.log('  - New: apps/electron-renderer/src/header-main.tsx, apps/electron-renderer/src/main.tsx');
+// Build using Vite (configured to output directly to public/build)
+try {
+    console.log('🔨 Building with Vite...');
+    execSync('npm run build', {
+        cwd: reactAppPath,
+        stdio: 'inherit',
+        env: { ...process.env, NODE_ENV: process.env.NODE_ENV || 'production' }
+    });
+    
+    console.log('✅ React components built successfully!');
+    
+    // Fix HTML file locations (move from src/ subdirectory to root)
+    const srcDir = path.join(outputDir, 'src');
+    if (fs.existsSync(srcDir)) {
+        const htmlFiles = fs.readdirSync(srcDir).filter(f => f.endsWith('.html'));
+        console.log('📦 Moving HTML files to root...');
+        
+        htmlFiles.forEach(file => {
+            const srcPath = path.join(srcDir, file);
+            const destPath = path.join(outputDir, file);
+            fs.copyFileSync(srcPath, destPath);
+            console.log(`  📄 Moved ${file} to root`);
+        });
+        
+        // Clean up src directory
+        fs.rmSync(srcDir, { recursive: true, force: true });
+    }
+    
+    // List what was built
+    if (fs.existsSync(outputDir)) {
+        const files = fs.readdirSync(outputDir);
+        const jsFiles = files.filter(f => f.endsWith('.js'));
+        const htmlFiles = files.filter(f => f.endsWith('.html'));
+        const cssFiles = files.filter(f => f.endsWith('.css'));
+        
+        console.log('📦 Final built files:');
+        htmlFiles.forEach(file => console.log(`  📄 ${file}`));
+        jsFiles.forEach(file => {
+            const stats = fs.statSync(path.join(outputDir, file));
+            console.log(`  ⚛️  ${file} (${Math.round(stats.size / 1024)}KB)`);
+        });
+        cssFiles.forEach(file => console.log(`  🎨 ${file}`));
+    }
+    
+} catch (error) {
+    console.error('❌ Build failed:', error.message);
     process.exit(1);
-}
-
-async function build() {
-    try {
-        console.log(`🔨 Building ${entryPoints.length} renderer entry points...`);
-        
-        const buildPromises = entryPoints.map(point => {
-            console.log(`   Building: ${point.in} → ${point.out}.js`);
-            return esbuild.build({
-                ...baseConfig,
-                entryPoints: [point.in],
-                outfile: `${point.out}.js`,
-            });
-        });
-        
-        await Promise.all(buildPromises);
-        console.log('✅ Renderer builds successful!');
-        
-        // List output files
-        console.log('📦 Output files:');
-        entryPoints.forEach(point => {
-            const outputFile = `${point.out}.js`;
-            if (fs.existsSync(outputFile)) {
-                const stats = fs.statSync(outputFile);
-                console.log(`   ${outputFile} (${Math.round(stats.size / 1024)}KB)`);
-            }
-        });
-        
-    } catch (error) {
-        console.error('❌ Renderer build failed:', error);
-        process.exit(1);
-    }
-}
-
-async function watch() {
-    try {
-        console.log(`👀 Watching ${entryPoints.length} renderer entry points...`);
-        
-        const contexts = await Promise.all(entryPoints.map(point => {
-            console.log(`   Watching: ${point.in} → ${point.out}.js`);
-            return esbuild.context({
-                ...baseConfig,
-                entryPoints: [point.in],
-                outfile: `${point.out}.js`,
-            });
-        }));
-        
-        console.log('🔄 Starting watch mode...');
-        await Promise.all(contexts.map(context => context.watch()));
-        
-        console.log('✅ Watch mode active. Press Ctrl+C to stop.');
-        
-        // Keep the process running
-        await new Promise(() => {});
-
-    } catch (error) {
-        console.error('❌ Watch mode failed:', error);
-        process.exit(1);
-    }
-}
-
-// Handle command line arguments
-if (process.argv.includes('--watch')) {
-    watch();
-} else {
-    build();
 }

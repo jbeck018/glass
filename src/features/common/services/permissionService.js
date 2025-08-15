@@ -3,7 +3,7 @@ const permissionRepository = require('../repositories/permission');
 
 class PermissionService {
   _getAuthService() {
-    return require('./authService');
+    return require('./authService').default;
   }
 
   async checkSystemPermissions() {

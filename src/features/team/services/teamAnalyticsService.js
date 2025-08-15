@@ -3,7 +3,7 @@
  * Provides basic analytics functionality with graceful degradation
  */
 
-const authService = require('../../common/services/authService');
+const authService = require('../../common/services/authService').default;
 
 class TeamAnalyticsService {
     constructor(teamRepository) {

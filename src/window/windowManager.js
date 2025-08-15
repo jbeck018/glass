@@ -638,8 +638,9 @@ function getCurrentDisplay(window) {
 
 
 function createWindows() {
-    const HEADER_HEIGHT        = 47;
-    const DEFAULT_WINDOW_WIDTH = 353;
+    // Start with welcome screen dimensions
+    const HEADER_HEIGHT        = 450;  // Proper height for welcome screen
+    const DEFAULT_WINDOW_WIDTH = 456;  // Wider for welcome screen
 
     const primaryDisplay = screen.getPrimaryDisplay();
     const { y: workAreaY, width: screenWidth } = primaryDisplay.workArea;

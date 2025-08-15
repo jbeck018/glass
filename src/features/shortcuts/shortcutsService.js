@@ -1,7 +1,7 @@
 const { globalShortcut, screen } = require('electron');
 const shortcutsRepository = require('./repositories');
 const internalBridge = require('../../bridge/internalBridge');
-const askService = require('../ask/askService');
+const askService = require('../ask/askService').default;
 
 
 class ShortcutsService {

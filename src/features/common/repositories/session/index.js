@@ -1,5 +1,4 @@
 const sqliteRepository = require('./sqlite.repository');
-const firebaseRepository = require('./firebase.repository');
 const SupabaseSessionRepository = require('../supabase/sessionRepository');
 const { supabaseClient } = require('../../services/supabaseClient');
 
@@ -9,7 +8,6 @@ let supabaseRepository = null;
 // Database provider constants
 const DB_PROVIDERS = {
     SQLITE: 'sqlite',
-    FIREBASE: 'firebase',
     SUPABASE: 'supabase'
 };
 
@@ -24,8 +22,6 @@ function getConfiguredProvider() {
     
     if (provider === DB_PROVIDERS.SUPABASE) {
         return DB_PROVIDERS.SUPABASE;
-    } else if (provider === DB_PROVIDERS.FIREBASE) {
-        return DB_PROVIDERS.FIREBASE;
     } else if (provider === DB_PROVIDERS.SQLITE) {
         return DB_PROVIDERS.SQLITE;
     }
@@ -49,8 +45,6 @@ function getBaseRepository() {
             supabaseRepository = new SupabaseSessionRepository();
         }
         return supabaseRepository;
-    } else if (configuredProvider === DB_PROVIDERS.FIREBASE) {
-        return firebaseRepository;
     } else if (configuredProvider === DB_PROVIDERS.SQLITE) {
         return sqliteRepository;
     }
@@ -71,8 +65,8 @@ function getBaseRepository() {
         if (useSupabase) {
             // Check if Supabase is actually available
             if (!supabaseClient.isAvailable()) {
-                console.warn('[SessionRepository] Supabase migration enabled but Supabase not available, using Firebase');
-                return firebaseRepository;
+                console.warn('[SessionRepository] Supabase migration enabled but Supabase not available, using SQLite');
+                return sqliteRepository;
             }
             
             if (!supabaseRepository) {
@@ -80,7 +74,7 @@ function getBaseRepository() {
             }
             return supabaseRepository;
         } else {
-            return firebaseRepository;
+            return sqliteRepository;
         }
     }
     

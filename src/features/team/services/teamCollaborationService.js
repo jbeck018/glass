@@ -3,7 +3,7 @@
  * Manages real-time collaboration features including live sessions, notifications, and presence
  */
 
-const authService = require('../../common/services/authService');
+const authService = require('../../common/services/authService').default;
 const { EventEmitter } = require('events');
 
 // Gracefully handle teamRepository import

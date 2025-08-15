@@ -1,6 +1,3 @@
-const { doc, writeBatch, Timestamp } = require('firebase/firestore');
-const { getFirestoreInstance } = require('../services/firebaseClient');
-const encryptionService = require('../services/encryptionService');
 const { runMigrations, getStatus } = require('../config/migrations');
 
 const sqliteSessionRepo = require('../repositories/session/sqlite.repository');
@@ -10,182 +7,18 @@ const sqliteSttRepo = require('../../listen/stt/repositories/sqlite.repository')
 const sqliteSummaryRepo = require('../../listen/summary/repositories/sqlite.repository');
 const sqliteAiMessageRepo = require('../../ask/repositories/sqlite.repository');
 
-const MAX_BATCH_OPERATIONS = 500;
-
-async function checkAndRunMigration(firebaseUser) {
-    if (!firebaseUser || !firebaseUser.uid) {
-        console.log('[Migration] No user, skipping migration check.');
+/**
+ * Check and run migration - simplified for Supabase/local-only mode
+ * Firebase data migrations have been removed since Firebase is no longer supported
+ */
+async function checkAndRunMigration(user) {
+    if (!user || !user.uid) {
+        console.log('[Migration] No user, skipping data migration check.');
         return;
     }
 
-    console.log(`[Migration] Checking for user ${firebaseUser.uid}...`);
-
-    const localUser = sqliteUserRepo.getById(firebaseUser.uid);
-    if (!localUser || localUser.has_migrated_to_firebase) {
-        console.log(`[Migration] User ${firebaseUser.uid} is not eligible or already migrated.`);
-        return;
-    }
-
-    console.log(`[Migration] Starting data migration for user ${firebaseUser.uid}...`);
-    
-    try {
-        const db = getFirestoreInstance();
-        
-        // --- Phase 1: Migrate Parent Documents (Presets & Sessions) ---
-        console.log('[Migration Phase 1] Migrating parent documents...');
-        let phase1Batch = writeBatch(db);
-        let phase1OpCount = 0;
-        const phase1Promises = [];
-        
-        const localPresets = (await sqlitePresetRepo.getPresets(firebaseUser.uid)).filter(p => !p.is_default);
-        console.log(`[Migration Phase 1] Found ${localPresets.length} custom presets.`);
-        for (const preset of localPresets) {
-            const presetRef = doc(db, 'prompt_presets', preset.id);
-            const cleanPreset = {
-                uid: preset.uid,
-                title: encryptionService.encrypt(preset.title ?? ''),
-                prompt: encryptionService.encrypt(preset.prompt ?? ''),
-                is_default: preset.is_default ?? 0,
-                created_at: preset.created_at ? Timestamp.fromMillis(preset.created_at * 1000) : null,
-                updated_at: preset.updated_at ? Timestamp.fromMillis(preset.updated_at * 1000) : null
-            };
-            phase1Batch.set(presetRef, cleanPreset);
-            phase1OpCount++;
-            if (phase1OpCount >= MAX_BATCH_OPERATIONS) {
-                phase1Promises.push(phase1Batch.commit());
-                phase1Batch = writeBatch(db);
-                phase1OpCount = 0;
-            }
-        }
-        
-        const localSessions = await sqliteSessionRepo.getAllByUserId(firebaseUser.uid);
-        console.log(`[Migration Phase 1] Found ${localSessions.length} sessions.`);
-        for (const session of localSessions) {
-            const sessionRef = doc(db, 'sessions', session.id);
-            const cleanSession = {
-                uid: session.uid,
-                members: session.members ?? [session.uid],
-                title: encryptionService.encrypt(session.title ?? ''),
-                session_type: session.session_type ?? 'ask',
-                started_at: session.started_at ? Timestamp.fromMillis(session.started_at * 1000) : null,
-                ended_at: session.ended_at ? Timestamp.fromMillis(session.ended_at * 1000) : null,
-                updated_at: session.updated_at ? Timestamp.fromMillis(session.updated_at * 1000) : null
-            };
-            phase1Batch.set(sessionRef, cleanSession);
-            phase1OpCount++;
-            if (phase1OpCount >= MAX_BATCH_OPERATIONS) {
-                phase1Promises.push(phase1Batch.commit());
-                phase1Batch = writeBatch(db);
-                phase1OpCount = 0;
-            }
-        }
-        
-        if (phase1OpCount > 0) {
-            phase1Promises.push(phase1Batch.commit());
-        }
-        
-        if (phase1Promises.length > 0) {
-            await Promise.all(phase1Promises);
-            console.log(`[Migration Phase 1] Successfully committed ${phase1Promises.length} batches of parent documents.`);
-        } else {
-            console.log('[Migration Phase 1] No parent documents to migrate.');
-        }
-
-        // --- Phase 2: Migrate Child Documents (sub-collections) ---
-        console.log('[Migration Phase 2] Migrating child documents for all sessions...');
-        let phase2Batch = writeBatch(db);
-        let phase2OpCount = 0;
-        const phase2Promises = [];
-
-        for (const session of localSessions) {
-            const transcripts = await sqliteSttRepo.getAllTranscriptsBySessionId(session.id);
-            for (const t of transcripts) {
-                const transcriptRef = doc(db, `sessions/${session.id}/transcripts`, t.id);
-                const cleanTranscript = {
-                    uid: firebaseUser.uid,
-                    session_id: t.session_id,
-                    start_at: t.start_at ? Timestamp.fromMillis(t.start_at * 1000) : null,
-                    end_at: t.end_at ? Timestamp.fromMillis(t.end_at * 1000) : null,
-                    speaker: t.speaker ?? null,
-                    text: encryptionService.encrypt(t.text ?? ''),
-                    lang: t.lang ?? 'en',
-                    created_at: t.created_at ? Timestamp.fromMillis(t.created_at * 1000) : null
-                };
-                phase2Batch.set(transcriptRef, cleanTranscript);
-                phase2OpCount++;
-                if (phase2OpCount >= MAX_BATCH_OPERATIONS) {
-                    phase2Promises.push(phase2Batch.commit());
-                    phase2Batch = writeBatch(db);
-                    phase2OpCount = 0;
-                }
-            }
-
-            const messages = await sqliteAiMessageRepo.getAllAiMessagesBySessionId(session.id);
-            for (const m of messages) {
-                const msgRef = doc(db, `sessions/${session.id}/ai_messages`, m.id);
-                const cleanMessage = {
-                    uid: firebaseUser.uid,
-                    session_id: m.session_id,
-                    sent_at: m.sent_at ? Timestamp.fromMillis(m.sent_at * 1000) : null,
-                    role: m.role ?? 'user',
-                    content: encryptionService.encrypt(m.content ?? ''),
-                    tokens: m.tokens ?? null,
-                    model: m.model ?? 'unknown',
-                    created_at: m.created_at ? Timestamp.fromMillis(m.created_at * 1000) : null
-                };
-                phase2Batch.set(msgRef, cleanMessage);
-                phase2OpCount++;
-                if (phase2OpCount >= MAX_BATCH_OPERATIONS) {
-                    phase2Promises.push(phase2Batch.commit());
-                    phase2Batch = writeBatch(db);
-                    phase2OpCount = 0;
-                }
-            }
-
-            const summary = await sqliteSummaryRepo.getSummaryBySessionId(session.id);
-            if (summary) {
-                // Reverting to use 'data' as the document ID for summary.
-                const summaryRef = doc(db, `sessions/${session.id}/summary`, 'data');
-                const cleanSummary = {
-                    uid: firebaseUser.uid,
-                    session_id: summary.session_id,
-                    generated_at: summary.generated_at ? Timestamp.fromMillis(summary.generated_at * 1000) : null,
-                    model: summary.model ?? 'unknown',
-                    tldr: encryptionService.encrypt(summary.tldr ?? ''),
-                    text: encryptionService.encrypt(summary.text ?? ''),
-                    bullet_json: encryptionService.encrypt(summary.bullet_json ?? '[]'),
-                    action_json: encryptionService.encrypt(summary.action_json ?? '[]'),
-                    tokens_used: summary.tokens_used ?? null,
-                    updated_at: summary.updated_at ? Timestamp.fromMillis(summary.updated_at * 1000) : null
-                };
-                phase2Batch.set(summaryRef, cleanSummary);
-                phase2OpCount++;
-                if (phase2OpCount >= MAX_BATCH_OPERATIONS) {
-                    phase2Promises.push(phase2Batch.commit());
-                    phase2Batch = writeBatch(db);
-                    phase2OpCount = 0;
-                }
-            }
-        }
-
-        if (phase2OpCount > 0) {
-            phase2Promises.push(phase2Batch.commit());
-        }
-
-        if (phase2Promises.length > 0) {
-            await Promise.all(phase2Promises);
-            console.log(`[Migration Phase 2] Successfully committed ${phase2Promises.length} batches of child documents.`);
-        } else {
-            console.log('[Migration Phase 2] No child documents to migrate.');
-        }
-
-        // --- 4. Mark migration as complete ---
-        sqliteUserRepo.setMigrationComplete(firebaseUser.uid);
-        console.log(`[Migration] ✅ Successfully marked migration as complete for ${firebaseUser.uid}.`);
-
-    } catch (error) {
-        console.error(`[Migration] 🔥 An error occurred during migration for user ${firebaseUser.uid}:`, error);
-    }
+    console.log(`[Migration] Firebase data migration has been removed. User ${user.uid} will use local/Supabase data.`);
+    // Data migration is no longer needed since we're not using Firebase
 }
 
 /**
@@ -218,60 +51,48 @@ async function runSchemaMigrations(db) {
 }
 
 /**
- * Get migration status for both schema and data migrations
+ * Get migration status for schema migrations only
  * @param {Object} db - Database connection
- * @param {Object} firebaseUser - Firebase user (optional)
+ * @param {Object} user - User (optional, no longer used for Firebase migrations)
  * @returns {Promise<Object>} Migration status
  */
-async function getMigrationStatus(db, firebaseUser = null) {
+async function getMigrationStatus(db, user = null) {
     try {
         const schemaStatus = await getStatus(db);
         
-        let dataMigrationStatus = { completed: true, eligible: false };
-        
-        if (firebaseUser) {
-            const localUser = sqliteUserRepo.getById(firebaseUser.uid);
-            dataMigrationStatus = {
-                completed: !localUser || localUser.has_migrated_to_firebase,
-                eligible: localUser && !localUser.has_migrated_to_firebase
-            };
-        }
+        // Data migration is no longer needed since Firebase is removed
+        const dataMigrationStatus = { completed: true, eligible: false };
         
         return {
             schema: schemaStatus,
             dataMigration: dataMigrationStatus,
             overall: {
-                completed: schemaStatus.pendingCount === 0 && dataMigrationStatus.completed,
-                pendingOperations: schemaStatus.pendingCount + (dataMigrationStatus.eligible ? 1 : 0)
+                completed: schemaStatus.pendingCount === 0,
+                pendingOperations: schemaStatus.pendingCount
             }
         };
     } catch (error) {
         console.error('[Migration] Error getting migration status:', error);
         return {
             schema: { error: error.message },
-            dataMigration: { error: error.message },
+            dataMigration: { completed: true, eligible: false },
             overall: { error: error.message }
         };
     }
 }
 
 /**
- * Run all necessary migrations (schema + data)
+ * Run all necessary migrations (schema only now)
  * @param {Object} db - Database connection
- * @param {Object} firebaseUser - Firebase user (optional)
+ * @param {Object} user - User (optional, no longer used)
  * @returns {Promise<boolean>} Success status
  */
-async function runAllMigrations(db, firebaseUser = null) {
+async function runAllMigrations(db, user = null) {
     try {
-        console.log('[Migration] Starting comprehensive migration process...');
+        console.log('[Migration] Starting schema migration process...');
         
-        // 1. Run schema migrations first
+        // Run schema migrations
         await runSchemaMigrations(db);
-        
-        // 2. Run data migration if needed and user is provided
-        if (firebaseUser) {
-            await checkAndRunMigration(firebaseUser);
-        }
         
         console.log('[Migration] ✅ All migrations completed successfully');
         return true;
@@ -349,4 +170,4 @@ module.exports = {
     getMigrationStatus,
     runAllMigrations,
     validateDatabaseIntegrity
-}; 
+};

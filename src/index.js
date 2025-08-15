@@ -14,17 +14,16 @@ require('dotenv').config();
 
 const { app, BrowserWindow, shell, ipcMain, dialog, desktopCapturer, session } = require('electron');
 const { createWindows } = require('./window/windowManager.js');
-const listenService = require('./features/listen/listenService');
-const { initializeFirebase } = require('./features/common/services/firebaseClient');
+const listenService = require('./features/listen/listenService').default;
 const databaseInitializer = require('./features/common/services/databaseInitializer');
-const authService = require('./features/common/services/authService');
+const authService = require('./features/common/services/authService').default;
 const path = require('node:path');
 const express = require('express');
 const fetch = require('node-fetch');
 const { autoUpdater } = require('electron-updater');
 const { EventEmitter } = require('events');
-const askService = require('./features/ask/askService');
-const settingsService = require('./features/settings/settingsService');
+const askService = require('./features/ask/askService').default;
+const settingsService = require('./features/settings/settingsService').default;
 const sessionRepository = require('./features/common/repositories/session');
 const modelStateService = require('./features/common/services/modelStateService');
 const { bridgeManager } = require('./bridge');
@@ -188,7 +187,6 @@ app.whenReady().then(async () => {
     });
 
     // Initialize core services
-    initializeFirebase();
     
     try {
         await databaseInitializer.initialize();
@@ -643,7 +641,7 @@ async function handleCustomUrl(url) {
         switch (action) {
             case 'login':
             case 'auth-success':
-                await handleFirebaseAuthCallback(params);
+                await handleAuthCallback(params);
                 break;
             case 'personalize':
                 handlePersonalizeFromUrl(params);
@@ -666,64 +664,44 @@ async function handleCustomUrl(url) {
     }
 }
 
-async function handleFirebaseAuthCallback(params) {
+async function handleAuthCallback(params) {
     const userRepository = require('./features/common/repositories/user');
-    const { token: idToken } = params;
+    const { token, provider } = params;
 
-    if (!idToken) {
-        console.error('[Auth] Firebase auth callback is missing ID token.');
-        // No need to send IPC, the UI won't transition without a successful auth state change.
+    if (!token) {
+        console.error('[Auth] Auth callback is missing token.');
         return;
     }
 
-    console.log('[Auth] Received ID token from deep link, exchanging for custom token...');
+    console.log(`[Auth] Received auth callback for provider: ${provider || 'unknown'}`);
 
     try {
-        const functionUrl = 'https://us-west1-mindstream-3651a.cloudfunctions.net/mindstreamGlassAuthCallback';
-        const response = await fetch(functionUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: idToken })
-        });
-
-        const data = await response.json();
-
-        if (!response.ok || !data.success) {
-            throw new Error(data.error || 'Failed to exchange token.');
-        }
-
-        const { customToken, user } = data;
-        console.log('[Auth] Successfully received custom token for user:', user.uid);
-
-        const firebaseUser = {
-            uid: user.uid,
-            email: user.email || 'no-email@example.com',
-            displayName: user.name || 'User',
-            photoURL: user.picture
-        };
-
-        // 1. Sync user data to local DB
-        userRepository.findOrCreate(firebaseUser);
-        console.log('[Auth] User data synced with local DB.');
-
-        // 2. Sign in using the authService in the main process
-        await authService.signInWithCustomToken(customToken);
-        console.log('[Auth] Main process sign-in initiated. Waiting for onAuthStateChanged...');
-
-        // 3. Focus the app window
-        const { windowPool } = require('./window/windowManager.js');
-        const header = windowPool.get('header');
-        if (header) {
-            if (header.isMinimized()) header.restore();
-            header.focus();
+        // For Supabase, we would handle the callback differently
+        // This is a simplified version - actual implementation would depend on your auth flow
+        if (provider === 'supabase') {
+            console.log('[Auth] Handling Supabase auth callback...');
+            // Supabase auth would be handled by the auth service through its state listener
+            // Just focus the window
+            const { windowPool } = require('./window/windowManager.js');
+            const header = windowPool.get('header');
+            if (header) {
+                if (header.isMinimized()) header.restore();
+                header.focus();
+            }
         } else {
-            console.error('[Auth] Header window not found after auth callback.');
+            console.log('[Auth] Unknown auth provider, focusing window...');
+            // Focus the app window
+            const { windowPool } = require('./window/windowManager.js');
+            const header = windowPool.get('header');
+            if (header) {
+                if (header.isMinimized()) header.restore();
+                header.focus();
+            }
         }
         
     } catch (error) {
-        console.error('[Auth] Error during custom token exchange or sign-in:', error);
-        // The UI will not change, and the user can try again.
-        // Optionally, send a generic error event to the renderer.
+        console.error('[Auth] Error during auth callback:', error);
+        // Send error event to renderer
         const { windowPool } = require('./window/windowManager.js');
         const header = windowPool.get('header');
         if (header) {

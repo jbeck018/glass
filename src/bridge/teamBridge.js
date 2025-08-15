@@ -1,6 +1,6 @@
 // src/bridge/teamBridge.js
 const { ipcMain, BrowserWindow } = require('electron');
-const authService = require('../features/common/services/authService');
+const authService = require('../features/common/services/authService').default;
 const { performance } = require('perf_hooks');
 
 // Services will be initialized from global context

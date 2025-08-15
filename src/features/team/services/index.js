@@ -7,7 +7,7 @@
 let TeamService, TeamCollaborationService, TeamAnalyticsService, TeamPermissionService, TeamWebSocketService;
 
 try {
-    TeamService = require('./teamService');
+    TeamService = require('./teamService').default;
     TeamCollaborationService = require('./teamCollaborationService');
     TeamAnalyticsService = require('./teamAnalyticsService');
     TeamPermissionService = require('./teamPermissionService');

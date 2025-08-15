@@ -1,278 +1,188 @@
-const { onAuthStateChanged, signInWithCustomToken, signOut } = require('firebase/auth');
-const { BrowserWindow, shell } = require('electron');
-const { getFirebaseAuth } = require('./firebaseClient');
-const { supabaseClient } = require('./supabaseClient');
-const fetch = require('node-fetch');
-const encryptionService = require('./encryptionService');
-const migrationService = require('./migrationService');
-const sessionRepository = require('../repositories/session');
-const providerSettingsRepository = require('../repositories/providerSettings');
-const permissionService = require('./permissionService');
-
-async function getVirtualKeyByEmail(email, idToken) {
-    if (!idToken) {
-        throw new Error('Firebase ID token is required for virtual key request');
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
     }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.AuthService = void 0;
+const electron_1 = require("electron");
+const supabaseClient_1 = require("./supabaseClient");
+const encryptionService = __importStar(require("./encryptionService"));
+const migrationService = __importStar(require("./migrationService"));
+const session_1 = __importDefault(require("../repositories/session"));
+const permissionService = __importStar(require("./permissionService"));
 
-    const resp = await fetch('https://serverless-api-sf3o.vercel.app/api/virtual_key', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ email: email.trim().toLowerCase() }),
-        redirect: 'follow',
-    });
-
-    const json = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-        console.error('[VK] API request failed:', json.message || 'Unknown error');
-        throw new Error(json.message || `HTTP ${resp.status}: Virtual key request failed`);
-    }
-
-    const vKey = json?.data?.virtualKey || json?.data?.virtual_key || json?.data?.newVKey?.slug;
-
-    if (!vKey) throw new Error('virtual key missing in response');
-    return vKey;
-}
-
+/**
+ * Authentication Service
+ *
+ * Handles user authentication with support for:
+ * - Supabase Authentication 
+ * - Local/offline mode
+ *
+ * Features:
+ * - Supabase authentication
+ * - Session management and cleanup
+ * - Encryption key initialization
+ * - Database migration handling
+ */
 class AuthService {
     constructor() {
         this.currentUserId = 'default_user';
-        this.currentUserMode = 'local'; // 'local', 'firebase', or 'supabase'
+        this.currentUserMode = 'local';
         this.currentUser = null;
         this.isInitialized = false;
-        this.databaseProvider = this.getDatabaseProvider();
-
-        // This ensures the key is ready before any login/logout state change.
         this.initializationPromise = null;
-
-        sessionRepository.setAuthService(this);
+        this.databaseProvider = this.getDatabaseProvider();
+        // Set auth service reference for session repository
+        session_1.default.setAuthService(this);
     }
-
+    /**
+     * Get the configured database provider
+     */
     getDatabaseProvider() {
         return process.env.MINDSTREAM_DB_PROVIDER || 'auto';
     }
-
+    /**
+     * Initialize the authentication service
+     * Sets up auth state listeners and handles provider initialization
+     */
     async initialize() {
-        if (this.isInitialized) return this.initializationPromise;
-
+        if (this.isInitialized)
+            return this.initializationPromise;
         this.initializationPromise = new Promise(async (resolve) => {
-            // Initialize Supabase if configured
-            if (this.databaseProvider === 'supabase' || process.env.MINDSTREAM_USE_SUPABASE === 'true') {
-                try {
-                    await supabaseClient.initialize();
-                    
-                    if (supabaseClient.isAvailable()) {
-                        console.log('[AuthService] Supabase client initialized and available');
-                        
-                        // Set up Supabase auth state listener
-                        supabaseClient.onAuthStateChange(async (user) => {
-                            await this.handleSupabaseAuthStateChange(user, resolve);
-                        });
-                        
-                        // Skip Firebase initialization if using Supabase exclusively
-                        if (this.databaseProvider === 'supabase') {
-                            return;
-                        }
-                    } else {
-                        console.warn('[AuthService] Supabase client initialized but not available, continuing with Firebase');
-                    }
-                } catch (error) {
-                    console.error('[AuthService] Failed to initialize Supabase:', error);
-                    console.log('[AuthService] Continuing with Firebase fallback');
-                }
-            }
-
-            // Initialize Firebase auth
-            const auth = getFirebaseAuth();
-            onAuthStateChanged(auth, async (user) => {
-                const previousUser = this.currentUser;
-
-                if (user) {
-                    // User signed IN
-                    console.log(`[AuthService] Firebase user signed in:`, user.uid);
-                    this.currentUser = user;
-                    this.currentUserId = user.uid;
-                    this.currentUserMode = 'firebase';
-
-                    // Clean up any zombie sessions from a previous run for this user.
-                    await sessionRepository.endAllActiveSessions();
-
-                    // ** Initialize encryption key for the logged-in user if permissions are already granted **
-                    if (process.platform === 'darwin' && !(await permissionService.checkKeychainCompleted(this.currentUserId))) {
-                        console.warn('[AuthService] Keychain permission not yet completed for this user. Deferring key initialization.');
-                    } else {
-                        await encryptionService.initializeKey(user.uid);
-                    }
-
-                    // ** Check for and run data migration for the user **
-                    // No 'await' here, so it runs in the background without blocking startup.
-                    migrationService.checkAndRunMigration(user);
-
-                    // ***** CRITICAL: Wait for the virtual key and model state update to complete *****
-                    try {
-                        const idToken = await user.getIdToken(true);
-                        const virtualKey = await getVirtualKeyByEmail(user.email, idToken);
-
-                        if (global.modelStateService) {
-                            // The model state service now writes directly to the DB, no in-memory state.
-                            await global.modelStateService.setFirebaseVirtualKey(virtualKey);
-                        }
-                        console.log(`[AuthService] Virtual key for ${user.email} has been processed and state updated.`);
-
-                    } catch (error) {
-                        console.error('[AuthService] Failed to fetch or save virtual key:', error);
-                        // This is not critical enough to halt the login, but we should log it.
-                    }
-
-                } else {
-                    // User signed OUT
-                    console.log(`[AuthService] No Firebase user.`);
-                    if (previousUser) {
-                        console.log(`[AuthService] Clearing API key for logged-out user: ${previousUser.uid}`);
-                        if (global.modelStateService) {
-                            // The model state service now writes directly to the DB.
-                            await global.modelStateService.setFirebaseVirtualKey(null);
-                        }
-                    }
-                    this.currentUser = null;
-                    this.currentUserId = 'default_user';
-                    this.currentUserMode = 'local';
-
-                    // End active sessions for the local/default user as well.
-                    await sessionRepository.endAllActiveSessions();
-
-                    encryptionService.resetSessionKey();
-                }
-                this.broadcastUserState();
+            // Initialize Supabase 
+            try {
+                await supabaseClient_1.supabaseClient.initialize();
                 
-                if (!this.isInitialized) {
+                if (supabaseClient_1.supabaseClient.isAvailable()) {
+                    console.log('[AuthService] Supabase client initialized and available');
+                    
+                    // Set up Supabase auth state listener
+                    supabaseClient_1.supabaseClient.onAuthStateChange(async (user) => {
+                        await this.handleSupabaseAuthStateChange(user, resolve);
+                    });
+                } else {
+                    console.warn('[AuthService] Supabase client initialized but not available');
+                    // Initialize without authentication
                     this.isInitialized = true;
-                    console.log('[AuthService] Initialized and resolved initialization promise.');
                     resolve();
                 }
-            });
+            } catch (error) {
+                console.error('[AuthService] Failed to initialize Supabase:', error);
+                // Initialize without authentication
+                this.isInitialized = true;
+                resolve();
+            }
         });
-
         return this.initializationPromise;
     }
 
-    async startFirebaseAuthFlow() {
-        try {
-            const webUrl = process.env.mindstream_WEB_URL || 'http://localhost:3000';
-            const authUrl = `${webUrl}/login?mode=electron`;
-            console.log(`[AuthService] Opening Firebase auth URL in browser: ${authUrl}`);
-            await shell.openExternal(authUrl);
-            return { success: true };
-        } catch (error) {
-            console.error('[AuthService] Failed to open Firebase auth URL:', error);
-            return { success: false, error: error.message };
-        }
-    }
-
-    async signInWithCustomToken(token) {
-        const auth = getFirebaseAuth();
-        try {
-            const userCredential = await signInWithCustomToken(auth, token);
-            console.log(`[AuthService] Successfully signed in with custom token for user:`, userCredential.user.uid);
-            // onAuthStateChanged will handle the state update and broadcast
-        } catch (error) {
-            console.error('[AuthService] Error signing in with custom token:', error);
-            throw error; // Re-throw to be handled by the caller
-        }
-    }
-
-    async signOut() {
-        const auth = getFirebaseAuth();
-        try {
-            // End all active sessions for the current user BEFORE signing out.
-            await sessionRepository.endAllActiveSessions();
-
-            await signOut(auth);
-            console.log('[AuthService] User sign-out initiated successfully.');
-            // onAuthStateChanged will handle the state update and broadcast,
-            // which will also re-evaluate the API key status.
-        } catch (error) {
-            console.error('[AuthService] Error signing out:', error);
-        }
-    }
-
+    /**
+     * Handle Supabase authentication state changes
+     */
     async handleSupabaseAuthStateChange(user, resolve) {
         const previousUser = this.currentUser;
-
         if (user) {
             // User signed IN to Supabase
             console.log(`[AuthService] Supabase user signed in:`, user.uid);
             this.currentUser = user;
             this.currentUserId = user.uid;
             this.currentUserMode = 'supabase';
-
             // Clean up any zombie sessions from a previous run for this user.
-            await sessionRepository.endAllActiveSessions();
-
+            await session_1.default.endAllActiveSessions();
             // Initialize encryption key for the logged-in user if permissions are already granted
             if (process.platform === 'darwin' && !(await permissionService.checkKeychainCompleted(this.currentUserId))) {
                 console.warn('[AuthService] Keychain permission not yet completed for this user. Deferring key initialization.');
-            } else {
+            }
+            else {
                 await encryptionService.initializeKey(user.uid);
             }
-
             // Note: Supabase doesn't use virtual keys like Firebase
             console.log(`[AuthService] Supabase user ${user.email} authenticated successfully.`);
-
-        } else {
+        }
+        else {
             // User signed OUT from Supabase
             console.log(`[AuthService] No Supabase user.`);
             if (previousUser) {
-                console.log(`[AuthService] Clearing session for logged-out user: ${previousUser.uid}`);
+                console.log(`[AuthService] Clearing session for logged-out user: ${previousUser.uid || previousUser.id}`);
             }
             this.currentUser = null;
             this.currentUserId = 'default_user';
             this.currentUserMode = 'local';
-
             // End active sessions for the local/default user as well.
-            await sessionRepository.endAllActiveSessions();
-
+            await session_1.default.endAllActiveSessions();
             encryptionService.resetSessionKey();
         }
-        
         this.broadcastUserState();
-        
         if (!this.isInitialized) {
             this.isInitialized = true;
             console.log('[AuthService] Initialized with Supabase and resolved initialization promise.');
             resolve();
         }
     }
-    
+    /**
+     * Broadcast user state changes to all renderer processes
+     */
     broadcastUserState() {
         const userState = this.getCurrentUser();
         console.log('[AuthService] Broadcasting user state change:', userState);
-        BrowserWindow.getAllWindows().forEach(win => {
+        electron_1.BrowserWindow.getAllWindows().forEach(win => {
             if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
                 win.webContents.send('user-state-changed', userState);
             }
         });
     }
-
+    /**
+     * Get current user ID
+     */
     getCurrentUserId() {
         return this.currentUserId;
     }
-
+    /**
+     * Get current user information
+     */
     getCurrentUser() {
-        const isLoggedIn = !!((this.currentUserMode === 'firebase' || this.currentUserMode === 'supabase') && this.currentUser);
-
+        const isLoggedIn = !!(this.currentUserMode === 'supabase' && this.currentUser);
         if (isLoggedIn) {
+            const user = this.currentUser;
             return {
-                uid: this.currentUser.uid,
-                email: this.currentUser.email,
-                displayName: this.currentUser.displayName || this.currentUser.email,
+                uid: user.uid || user.id,
+                email: user.email || '',
+                displayName: user.displayName || user.email || '',
                 mode: this.currentUserMode,
                 isLoggedIn: true,
-                //////// before_modelStateService ////////
-                // hasApiKey: this.hasApiKey // Always true for firebase users, but good practice
-                //////// before_modelStateService ////////
             };
         }
         return {
@@ -281,98 +191,113 @@ class AuthService {
             displayName: 'Default User',
             mode: 'local',
             isLoggedIn: false,
-            //////// before_modelStateService ////////
-            // hasApiKey: this.hasApiKey
-            //////// before_modelStateService ////////
         };
     }
-
+    // ============================================================================
     // Supabase Authentication Methods
+    // ============================================================================
+    /**
+     * Start Supabase authentication flow in external browser
+     */
     async startSupabaseAuthFlow() {
         try {
             const webUrl = process.env.mindstream_WEB_URL || 'http://localhost:3000';
             const authUrl = `${webUrl}/login?mode=electron&provider=supabase`;
             console.log(`[AuthService] Opening Supabase auth URL in browser: ${authUrl}`);
-            await shell.openExternal(authUrl);
+            await electron_1.shell.openExternal(authUrl);
             return { success: true };
-        } catch (error) {
+        }
+        catch (error) {
             console.error('[AuthService] Failed to open Supabase auth URL:', error);
             return { success: false, error: error.message };
         }
     }
-
+    /**
+     * Sign in with Supabase email/password
+     */
     async signInWithSupabaseEmail(email, password) {
         try {
             console.log(`[AuthService] Attempting Supabase sign in for email: ${email}`);
-            const data = await supabaseClient.signInWithEmail(email, password);
+            const data = await supabaseClient_1.supabaseClient.signInWithEmail(email, password);
             console.log(`[AuthService] Successfully signed in with Supabase for user:`, data.user?.id);
             return { success: true, user: data.user };
-        } catch (error) {
+        }
+        catch (error) {
             console.error('[AuthService] Error signing in with Supabase:', error);
             return { success: false, error: error.message };
         }
     }
-
+    /**
+     * Sign up with Supabase email/password
+     */
     async signUpWithSupabaseEmail(email, password, metadata = {}) {
         try {
             console.log(`[AuthService] Attempting Supabase sign up for email: ${email}`);
-            const data = await supabaseClient.signUpWithEmail(email, password, metadata);
+            const data = await supabaseClient_1.supabaseClient.signUpWithEmail(email, password, metadata);
             console.log(`[AuthService] Successfully signed up with Supabase for user:`, data.user?.id);
             return { success: true, user: data.user };
-        } catch (error) {
+        }
+        catch (error) {
             console.error('[AuthService] Error signing up with Supabase:', error);
             return { success: false, error: error.message };
         }
     }
-
+    /**
+     * Sign in with Supabase OAuth provider
+     */
     async signInWithSupabaseOAuth(provider, options = {}) {
         try {
             console.log(`[AuthService] Attempting Supabase OAuth sign in with provider: ${provider}`);
-            const data = await supabaseClient.signInWithOAuth(provider, options);
+            const data = await supabaseClient_1.supabaseClient.signInWithOAuth(provider, options);
             return { success: true, data };
-        } catch (error) {
+        }
+        catch (error) {
             console.error('[AuthService] Error signing in with Supabase OAuth:', error);
             return { success: false, error: error.message };
         }
     }
-
+    /**
+     * Sign out from Supabase
+     */
     async signOutSupabase() {
         try {
             // End all active sessions for the current user BEFORE signing out.
-            await sessionRepository.endAllActiveSessions();
-
-            await supabaseClient.signOut();
+            await session_1.default.endAllActiveSessions();
+            await supabaseClient_1.supabaseClient.signOut();
             console.log('[AuthService] Supabase user sign-out initiated successfully.');
             return { success: true };
-        } catch (error) {
+        }
+        catch (error) {
             console.error('[AuthService] Error signing out from Supabase:', error);
             return { success: false, error: error.message };
         }
     }
-
-    // Universal sign out (works for both Firebase and Supabase)
+    /**
+     * Universal sign out (works for Supabase)
+     */
     async universalSignOut() {
         if (this.currentUserMode === 'supabase') {
             return this.signOutSupabase();
-        } else if (this.currentUserMode === 'firebase') {
-            return this.signOut();
-        } else {
+        }
+        else {
             console.log('[AuthService] No user signed in to sign out.');
             return { success: true };
         }
     }
-
-    // Get database provider status
+    /**
+     * Get database provider status information
+     */
     getDatabaseProviderStatus() {
         return {
             configured: this.databaseProvider,
             active: this.currentUserMode,
-            supabaseInitialized: supabaseClient.getStatus().initialized,
-            supabaseAvailable: supabaseClient.isAvailable(),
+            supabaseInitialized: supabaseClient_1.supabaseClient.getStatus().initialized,
+            supabaseAvailable: supabaseClient_1.supabaseClient.isAvailable(),
             supportsSupabase: !!process.env.SUPABASE_URL || !!process.env.MINDSTREAM_USE_SUPABASE
         };
     }
 }
-
+exports.AuthService = AuthService;
+// Create and export singleton instance
 const authService = new AuthService();
-module.exports = authService; 
+exports.default = authService;

@@ -120,6 +120,17 @@ type _TupleOf<T, N extends number, R extends unknown[]> = R['length'] extends N
 // =============================================================================
 
 /**
+ * Database provider status for multi-provider support
+ */
+export interface DatabaseProviderStatus {
+  configured: 'auto' | 'local' | 'firebase' | 'supabase';
+  active: 'local' | 'firebase' | 'supabase';
+  supabaseInitialized: boolean;
+  supabaseAvailable: boolean;
+  supportsSupabase: boolean;
+}
+
+/**
  * Common timestamp fields used across the application
  */
 export interface TimestampFields {
