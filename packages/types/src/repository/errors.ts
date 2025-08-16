@@ -74,7 +74,7 @@ export function createNotFoundError(
   return createRepositoryError(
     'NOT_FOUND',
     `${resourceType} with id '${id}' not found`,
-    { code: 'RESOURCE_NOT_FOUND', details }
+    { code: 'RESOURCE_NOT_FOUND', details: details || {} }
   );
 }
 
@@ -87,13 +87,13 @@ export function createValidationError(
   value?: unknown
 ): RepositoryError {
   const details: Record<string, unknown> = {};
-  if (field) details.field = field;
-  if (value !== undefined) details.value = value;
+  if (field) details['field'] = field;
+  if (value !== undefined) details['value'] = value;
   
   return createRepositoryError(
     'VALIDATION_ERROR',
     message,
-    { code: 'VALIDATION_FAILED', details }
+    Object.keys(details).length > 0 ? { code: 'VALIDATION_FAILED', details } : { code: 'VALIDATION_FAILED' }
   );
 }
 
@@ -108,7 +108,7 @@ export function createConstraintError(
   return createRepositoryError(
     'CONSTRAINT_VIOLATION',
     message,
-    { code: constraint, details }
+    { code: constraint, details: details || {} }
   );
 }
 
@@ -122,7 +122,7 @@ export function createConnectionError(
   return createRepositoryError(
     'CONNECTION_ERROR',
     message,
-    { code: 'CONNECTION_FAILED', cause }
+    cause ? { code: 'CONNECTION_FAILED', cause } : { code: 'CONNECTION_FAILED' }
   );
 }
 
@@ -306,7 +306,7 @@ export async function withRetry<T>(
   maxRetries: number = 3,
   delay: number = 1000
 ): Promise<T> {
-  let lastError: Error;
+  let lastError: Error = new Error('No attempts made');
   
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {

@@ -13,7 +13,7 @@ import 'dotenv/config';
 // }
 
 import { app, BrowserWindow, shell, ipcMain, dialog, desktopCapturer, session } from 'electron';
-import { createWindows } from './window/windowManager.js';
+import { createWindows } from './window/windowManager';
 import listenService from './features/listen/listenService';
 import * as databaseInitializer from './features/common/services/databaseInitializer';
 import authService from './features/common/services/authService';
@@ -162,7 +162,7 @@ function setupProtocolHandling(): void {
 }
 
 function focusMainWindow(): boolean {
-    const { windowPool } = require('./window/windowManager.js');
+    const { windowPool } = require('./window/windowManager');
     if (windowPool) {
         const header = windowPool.get('header');
         if (header && !header.isDestroyed()) {
@@ -679,7 +679,7 @@ async function handleCustomUrl(url: string): Promise<void> {
                 handlePersonalizeFromUrl(params as PersonalizeParams);
                 break;
             default:
-                const { windowPool } = require('./window/windowManager.js');
+                const { windowPool } = require('./window/windowManager');
                 const header = windowPool.get('header');
                 if (header) {
                     if (header.isMinimized()) header.restore();
@@ -713,7 +713,7 @@ async function handleAuthCallback(params: AuthCallbackParams): Promise<void> {
             console.log('[Auth] Handling Supabase auth callback...');
             // Supabase auth would be handled by the auth service through its state listener
             // Just focus the window
-            const { windowPool } = require('./window/windowManager.js');
+            const { windowPool } = require('./window/windowManager');
             const header = windowPool.get('header');
             if (header) {
                 if (header.isMinimized()) header.restore();
@@ -722,7 +722,7 @@ async function handleAuthCallback(params: AuthCallbackParams): Promise<void> {
         } else {
             console.log('[Auth] Unknown auth provider, focusing window...');
             // Focus the app window
-            const { windowPool } = require('./window/windowManager.js');
+            const { windowPool } = require('./window/windowManager');
             const header = windowPool.get('header');
             if (header) {
                 if (header.isMinimized()) header.restore();
@@ -733,7 +733,7 @@ async function handleAuthCallback(params: AuthCallbackParams): Promise<void> {
     } catch (error) {
         console.error('[Auth] Error during auth callback:', error);
         // Send error event to renderer
-        const { windowPool } = require('./window/windowManager.js');
+        const { windowPool } = require('./window/windowManager');
         const header = windowPool.get('header');
         if (header) {
             header.webContents.send('auth-failed', { message: (error as Error).message });
@@ -744,7 +744,7 @@ async function handleAuthCallback(params: AuthCallbackParams): Promise<void> {
 function handlePersonalizeFromUrl(params: PersonalizeParams): void {
     console.log('[Custom URL] Personalize params:', params);
     
-    const { windowPool } = require('./window/windowManager.js');
+    const { windowPool } = require('./window/windowManager');
     const header = windowPool.get('header');
     
     if (header) {

@@ -1,11 +1,11 @@
 import { useMutation, UseMutationOptions, UseMutationResult, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import type { 
-  IPCChannelName, 
-  IPCChannelArgs, 
-  IPCChannelReturn,
-} from '@mindstream/types';
 import { useDirectIPC } from './useIPC';
+
+// Temporary types until proper types are set up
+type IPCChannelName = string;
+type IPCChannelArgs<T> = any[];
+type IPCChannelReturn<T> = any;
 
 /**
  * Hook for IPC mutations with automatic query invalidation

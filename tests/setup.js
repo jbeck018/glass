@@ -24,9 +24,9 @@ jest.mock('electron', () => ({
 jest.mock('better-sqlite3', () => {
   const mockDatabase = {
     prepare: jest.fn(() => ({
-      run: jest.fn(),
-      get: jest.fn(),
-      all: jest.fn(),
+      run: jest.fn(() => ({ changes: 1, lastInsertRowid: 1 })),
+      get: jest.fn(() => null),
+      all: jest.fn(() => []),
       finalize: jest.fn()
     })),
     exec: jest.fn(),
@@ -35,7 +35,15 @@ jest.mock('better-sqlite3', () => {
     pragma: jest.fn()
   };
   
-  return jest.fn(() => mockDatabase);
+  return jest.fn((path, options = {}) => {
+    // Handle readonly option properly
+    if (typeof options === 'object' && 'readonly' in options) {
+      if (typeof options.readonly !== 'boolean') {
+        throw new TypeError('Expected the "readonly" option to be a boolean');
+      }
+    }
+    return mockDatabase;
+  });
 });
 
 // Mock WebSocket for collaboration tests
@@ -94,6 +102,59 @@ jest.mock('crypto', () => ({
   ...jest.requireActual('crypto'),
   randomUUID: jest.fn(() => 'test-uuid-12345'),
   randomBytes: jest.fn(() => Buffer.from('test-random-bytes'))
+}));
+
+// Mock PGLite for new database architecture
+jest.mock('@electric-sql/pglite', () => {
+  const MockPGLite = jest.fn().mockImplementation(() => ({
+    query: jest.fn(() => Promise.resolve({ rows: [], rowCount: 0 })),
+    exec: jest.fn(() => Promise.resolve()),
+    transaction: jest.fn(async (fn) => fn()),
+    close: jest.fn(() => Promise.resolve()),
+    sql: jest.fn(() => ({ rows: [], rowCount: 0 }))
+  }));
+  
+  return { PGlite: MockPGLite, default: MockPGLite };
+});
+
+// Mock Supabase client
+jest.mock('@supabase/supabase-js', () => ({
+  createClient: jest.fn(() => ({
+    auth: {
+      signIn: jest.fn(() => Promise.resolve({ data: null, error: null })),
+      signOut: jest.fn(() => Promise.resolve({ error: null })),
+      getUser: jest.fn(() => Promise.resolve({ data: { user: null }, error: null })),
+      onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } }))
+    },
+    from: jest.fn(() => ({
+      select: jest.fn(() => ({
+        eq: jest.fn(() => Promise.resolve({ data: [], error: null }))
+      })),
+      insert: jest.fn(() => Promise.resolve({ data: [], error: null })),
+      update: jest.fn(() => Promise.resolve({ data: [], error: null })),
+      delete: jest.fn(() => Promise.resolve({ data: [], error: null }))
+    }))
+  }))
+}));
+
+// Mock WebSocket Server for tests
+jest.mock('ws', () => ({
+  Server: jest.fn().mockImplementation((options, callback) => {
+    // Simulate successful server start
+    setTimeout(() => callback && callback(), 0);
+    
+    return {
+      on: jest.fn(),
+      close: jest.fn((callback) => callback && callback()),
+      clients: new Set()
+    };
+  }),
+  WebSocket: jest.fn().mockImplementation(() => ({
+    on: jest.fn(),
+    send: jest.fn(),
+    close: jest.fn(),
+    readyState: 1
+  }))
 }));
 
 // Global test timeout

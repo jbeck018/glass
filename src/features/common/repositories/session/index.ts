@@ -17,14 +17,19 @@ import {
 
 import sqliteRepository from './sqlite.repository';
 import type { SessionOperationResult } from './sqlite.repository';
+import pgliteRepository from './pglite.repository';
 
 const SupabaseSessionRepository = require('../supabase/sessionRepository');
 const { supabaseClient } = require('../../services/supabaseClient');
+const { cloudSyncService } = require('../../services/cloudSyncService');
+const { offlineSyncQueue } = require('../../services/offlineSyncQueue');
+const databaseConfigManager = require('../../services/databaseConfigManager');
 
 /**
  * Database provider constants
  */
 const DB_PROVIDERS = {
+  PGLITE: 'pglite',
   SQLITE: 'sqlite',
   SUPABASE: 'supabase'
 } as const;
@@ -137,12 +142,25 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
   private getBaseRepository(): LegacySessionRepository {
     const configuredProvider = this.getConfiguredProvider();
     
+    // Check if PGLite is configured as the primary provider
+    if (configuredProvider === DB_PROVIDERS.PGLITE || 
+        (!configuredProvider || configuredProvider === 'auto')) {
+      // Use PGLite as the default since it's now the optimized primary database
+      const usePGLite = databaseConfigManager.getConfig('provider') === 'pglite' || 
+                       !databaseConfigManager.getConfig('useSQLiteFallback');
+      
+      if (usePGLite) {
+        console.log('[SessionRepository] Using optimized PGLite repository');
+        return pgliteRepository;
+      }
+    }
+    
     // If explicitly configured, use that provider
     if (configuredProvider === DB_PROVIDERS.SUPABASE) {
       // Check if Supabase is actually available
       if (!supabaseClient.isAvailable()) {
-        console.warn('[SessionRepository] Supabase configured but not available, falling back to SQLite');
-        return sqliteRepository;
+        console.warn('[SessionRepository] Supabase configured but not available, falling back to PGLite');
+        return pgliteRepository;
       }
       
       if (!this.supabaseRepository) {
@@ -153,11 +171,10 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
       return sqliteRepository;
     }
     
-    // Auto-detection logic (existing behavior)
+    // Auto-detection logic with PGLite preference
     if (!this.authService) {
-      // Fallback or error if authService is not set, to prevent crashes.
-      // During initial load, it might not be set, so we default to sqlite.
-      return sqliteRepository;
+      // Default to PGLite for better performance
+      return pgliteRepository;
     }
     
     const user = this.authService.getCurrentUser();
@@ -169,8 +186,8 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
       if (useSupabase) {
         // Check if Supabase is actually available
         if (!supabaseClient.isAvailable()) {
-          console.warn('[SessionRepository] Supabase migration enabled but Supabase not available, using SQLite');
-          return sqliteRepository;
+          console.warn('[SessionRepository] Supabase migration enabled but Supabase not available, using PGLite');
+          return pgliteRepository;
         }
         
         if (!this.supabaseRepository) {
@@ -178,11 +195,13 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
         }
         return this.supabaseRepository;
       } else {
-        return sqliteRepository;
+        // Default to PGLite for logged-in users
+        return pgliteRepository;
       }
     }
     
-    return sqliteRepository;
+    // Final fallback to PGLite
+    return pgliteRepository;
   }
 
   /**
@@ -212,7 +231,21 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
    */
   create(type: SessionType = 'ask'): string {
     const uid = this.ensureAuthenticated();
-    return this.getBaseRepository().create(uid, type);
+    const sessionId = this.getBaseRepository().create(uid, type);
+    
+    // Queue sync operation if using cloud sync
+    if (process.env.MINDSTREAM_USE_SUPABASE === 'true' && supabaseClient.isAvailable()) {
+      try {
+        const sessionData = this.getById(sessionId);
+        if (sessionData) {
+          offlineSyncQueue.addOperation('sessions', 'INSERT', sessionData, uid, { priority: 'high' });
+        }
+      } catch (error) {
+        console.warn('[SessionRepository] Failed to queue sync operation:', error);
+      }
+    }
+    
+    return sessionId;
   }
 
   /**
@@ -227,7 +260,24 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
    * Update session title
    */
   updateTitle(id: string, title: string): SessionOperationResult {
-    return this.getBaseRepository().updateTitle(id, title);
+    const result = this.getBaseRepository().updateTitle(id, title);
+    
+    // Queue sync operation if using cloud sync
+    if (process.env.MINDSTREAM_USE_SUPABASE === 'true' && supabaseClient.isAvailable()) {
+      try {
+        const uid = this.getCurrentUserId();
+        if (uid) {
+          const sessionData = this.getById(id);
+          if (sessionData) {
+            offlineSyncQueue.addOperation('sessions', 'UPDATE', sessionData, uid, { priority: 'normal' });
+          }
+        }
+      } catch (error) {
+        console.warn('[SessionRepository] Failed to queue sync operation:', error);
+      }
+    }
+    
+    return result;
   }
 
   /**

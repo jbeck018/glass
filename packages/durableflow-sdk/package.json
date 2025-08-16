@@ -1,0 +1,29 @@
+{
+  "name": "@durableflow/sdk",
+  "version": "1.0.0",
+  "description": "MindStream Glass Durable-Flow SDK - Workflow orchestration replacement for Temporal",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "workflow",
+    "orchestration",
+    "durable-flow",
+    "mindstream"
+  ],
+  "author": "MindStream Team",
+  "license": "GPL-3.0",
+  "devDependencies": {
+    "typescript": "^5.9.2",
+    "@types/node": "^24.3.0"
+  },
+  "dependencies": {},
+  "files": [
+    "dist/**/*",
+    "README.md"
+  ]
+}

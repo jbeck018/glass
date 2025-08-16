@@ -135,6 +135,15 @@ const api = (() => {
         getSessionNotes: (sessionId: string, teamId: string) => windowWithApi.api.collaborationView?.getSessionNotes(sessionId, teamId),
         isSessionActive: windowWithApi.api.listenCapture?.isSessionActive,
         getHeaderPosition: windowWithApi.api.getHeaderPosition,
+        // Firebase auth methods
+        startFirebaseAuth: windowWithApi.api.startFirebaseAuth || (() => Promise.resolve()),
+        firebaseLogout: windowWithApi.api.firebaseLogout || (() => Promise.resolve()),
+        // API key validation  
+        validateApiKey: windowWithApi.api.validateApiKey || (() => Promise.resolve()),
+        // Window management
+        resizeHeaderWindow: windowWithApi.api.resizeHeaderWindow || (() => Promise.resolve()),
+        moveHeaderTo: windowWithApi.api.moveHeaderTo || (() => Promise.resolve()),
+        adjustWindowHeight: windowWithApi.api.adjustWindowHeight || (() => Promise.resolve()),
       };
     }
   }
@@ -475,10 +484,12 @@ export function useLocalAIProgressListener(
  * Hook for resizing header window
  */
 export function useResizeHeaderWindow() {
-  return useCallback(async (width: number, height: number) => {
-    if (!api) throw new Error('Electron API not available');
-    return api.raw.invoke('window:resize-header', { width, height });
-  }, []);
+  return {
+    mutateAsync: useCallback(async ({ width, height }: { width: number; height: number }) => {
+      if (!api) throw new Error('Electron API not available');
+      return api.resizeHeaderWindow({ width, height });
+    }, [])
+  };
 }
 
 export default api;

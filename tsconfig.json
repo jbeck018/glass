@@ -1,21 +1,32 @@
 {
-  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "baseUrl": ".",
-    "composite": true,
-    "declaration": true,
-    "declarationMap": true,
-    "incremental": true,
-    "tsBuildInfoFile": "./dist/.tsbuildinfo-root"
+    "target": "ES2020",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["ES2020"],
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "types": ["node", "electron"],
+    "allowJs": true
   },
-  "references": [
-    { "path": "./packages/types" },
-    { "path": "./packages/validation" },
-    { "path": "./packages/ipc" },
-    { "path": "./packages/database" },
-    { "path": "./apps/electron-main" },
-    { "path": "./apps/electron-renderer" }
+  "include": [
+    "src/**/*"
   ],
-  "files": [],
-  "include": []
+  "exclude": [
+    "node_modules",
+    "dist",
+    "build",
+    "**/*.test.ts",
+    "**/*.spec.ts"
+  ],
+  "ts-node": {
+    "transpileOnly": true,
+    "ignore": [
+      "node_modules"
+    ]
+  }
 }

@@ -139,6 +139,14 @@
   }
 
   /* Animation utilities */
+  .animate-slide-in {
+    animation: slideIn 0.4s ease-out;
+  }
+
+  .animate-fade-in {
+    animation: fadeIn 0.3s ease-out;
+  }
+
   .animate-slide-in-top {
     animation: slideInTop 0.3s ease-out;
   }
@@ -157,6 +165,26 @@
 }
 
 /* Keyframes for animations */
+@keyframes slideIn {
+  0% {
+    transform: translateY(-10px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes fadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
 @keyframes slideInTop {
   0% {
     transform: translateY(-100%);

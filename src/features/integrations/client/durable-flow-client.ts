@@ -664,7 +664,8 @@ export class MindStreamDurableFlowClient {
   private wrapError(error: any, context: string): Error {
     const message = `${context}: ${error.message || error}`;
     const wrappedError = new Error(message);
-    wrappedError.cause = error;
+    // Note: Error.cause is ES2022+, using a custom property for compatibility
+    (wrappedError as any).cause = error;
     return wrappedError;
   }
 
@@ -830,8 +831,8 @@ export function resetMindStreamDurableFlowClient(): void {
 // =================== TYPE EXPORTS ===================
 
 export type {
-  DurableFlowConfig,
-  WorkflowExecutionResult,
-  WorkflowQuery,
-  WorkflowSignal,
+  DurableFlowConfig as MindStreamDurableFlowConfig,
+  WorkflowExecutionResult as MindStreamWorkflowExecutionResult,
+  WorkflowQuery as MindStreamWorkflowQuery,
+  WorkflowSignal as MindStreamWorkflowSignal,
 };
