@@ -11,7 +11,7 @@ import type {
   TeamPermissions,
   PermissionCheckRequest,
   PermissionCheckResult
-} from '@mindstream/types';
+} from '../../../../packages/types/src/team/index';
 
 // Database client interface
 interface DatabaseClient {

@@ -91,8 +91,8 @@ function getTeamServices(): TeamServices {
   
   return { 
     teamService, 
-    teamPermissionService, 
-    teamAnalyticsService 
+    permissionService: teamPermissionService, 
+    analyticsService: teamAnalyticsService 
   };
 }
 
@@ -248,7 +248,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Valid team ID is required');
         }
 
-        const { teamService: ts, teamPermissionService: tps } = getTeamServices();
+        const { teamService: ts, permissionService: tps } = getTeamServices();
         
         // Check team access permission
         const hasAccess = await tps.hasPermission(
@@ -284,7 +284,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID and updates are required');
         }
 
-        const { teamService: ts, teamPermissionService: tps } = getTeamServices();
+        const { teamService: ts, permissionService: tps } = getTeamServices();
         
         // Check admin permission
         const hasPermission = await tps.hasPermission(
@@ -327,7 +327,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID is required');
         }
 
-        const { teamService: ts, teamPermissionService: tps } = getTeamServices();
+        const { teamService: ts, permissionService: tps } = getTeamServices();
         
         // Check ownership or admin permission
         const hasPermission = await tps.hasPermission(
@@ -372,7 +372,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID is required');
         }
 
-        const { teamService: ts, teamPermissionService: tps } = getTeamServices();
+        const { teamService: ts, permissionService: tps } = getTeamServices();
         
         // Check team access permission
         const hasAccess = await tps.hasPermission(
@@ -414,7 +414,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Invalid email format');
         }
 
-        const { teamService: ts, teamPermissionService: tps } = getTeamServices();
+        const { teamService: ts, permissionService: tps } = getTeamServices();
         
         // Check invitation permission
         const hasPermission = await tps.hasPermission(
@@ -455,7 +455,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID, member ID, and new role are required');
         }
 
-        const { teamService: ts, teamPermissionService: tps } = getTeamServices();
+        const { teamService: ts, permissionService: tps } = getTeamServices();
         
         // Check permission to modify roles
         const hasPermission = await tps.hasPermission(
@@ -497,7 +497,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID and member ID are required');
         }
 
-        const { teamService: ts, teamPermissionService: tps } = getTeamServices();
+        const { teamService: ts, permissionService: tps } = getTeamServices();
         
         // Check permission to remove members
         const hasPermission = await tps.hasPermission(
@@ -543,7 +543,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID is required');
         }
 
-        const { teamService: ts, teamPermissionService: tps } = getTeamServices();
+        const { teamService: ts, permissionService: tps } = getTeamServices();
         
         // Check permission to view invitations
         const hasPermission = await tps.hasPermission(
@@ -644,7 +644,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID, resource, and action are required');
         }
 
-        const { teamPermissionService: tps } = getTeamServices();
+        const { permissionService: tps } = getTeamServices();
         const hasPermission = await tps.hasPermission(
           data.teamId, currentUserId, data.resource, data.action, data.resourceId
         );
@@ -668,7 +668,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID is required');
         }
 
-        const { teamPermissionService: tps } = getTeamServices();
+        const { permissionService: tps } = getTeamServices();
         const permissions = await tps.getUserPermissions(teamId, currentUserId);
         
         return permissions;
@@ -696,7 +696,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID is required');
         }
 
-        const { teamAnalyticsService: tas, teamPermissionService: tps } = getTeamServices();
+        const { analyticsService: tas, permissionService: tps } = getTeamServices();
         
         // Check analytics permission
         const hasPermission = await tps.hasPermission(
@@ -731,7 +731,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID and activity data are required');
         }
 
-        const { teamAnalyticsService: tas, teamPermissionService: tps } = getTeamServices();
+        const { analyticsService: tas, permissionService: tps } = getTeamServices();
         
         // Check if user is team member
         const hasAccess = await tps.hasPermission(
@@ -767,7 +767,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID is required');
         }
 
-        const { teamService: ts, teamPermissionService: tps } = getTeamServices();
+        const { teamService: ts, permissionService: tps } = getTeamServices();
         
         // Verify user is member of target team
         const hasAccess = await tps.hasPermission(
@@ -852,7 +852,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Team ID is required');
         }
 
-        const { teamService: ts, teamPermissionService: tps } = getTeamServices();
+        const { teamService: ts, permissionService: tps } = getTeamServices();
         
         // Check team access permission
         const hasAccess = await tps.hasPermission(

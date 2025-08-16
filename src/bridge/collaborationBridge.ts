@@ -143,9 +143,9 @@ function getTeamServices(): TeamServices {
   }
   
   return {
-    teamCollaborationService,
-    teamWebSocketService,
-    teamPermissionService
+    collaborationService: teamCollaborationService,
+    webSocketService: teamWebSocketService,
+    permissionService: teamPermissionService
   };
 }
 
@@ -253,24 +253,34 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Session ID, team ID, and participant IDs are required');
         }
 
-        const { teamCollaborationService: tcs } = getTeamServices();
+        const { collaborationService: tcs } = getTeamServices();
         const result = await tcs.shareSessionLive(
           data.sessionId, data.teamId, currentUserId, data.participantIds, data.permissions || {}
         );
         
-        // Broadcast session sharing to all participants
-        broadcastCollaborationEvent('collaboration:session-shared', {
-          session_id: data.sessionId,
+        // Create a proper CollaborationSession object to return
+        const collaborationSession: CollaborationSession = {
+          id: result.collaboration_id,
           team_id: data.teamId,
-          collaboration_id: result.collaboration_id,
-          participants: data.participantIds,
-          shared_by: currentUserId
-        });
+          session_id: data.sessionId,
+          creator_id: currentUserId,
+          participants: JSON.stringify(data.participantIds),
+          session_type: 'ask', // Default to 'ask' as valid SessionType
+          settings: JSON.stringify(data.permissions || {}),
+          status: 'active',
+          started_at: Date.now(),
+          ended_at: null,
+          last_activity_at: Date.now(),
+          sync_state: 'clean' // Use valid SyncState value
+        };
+        
+        // Broadcast session sharing to all participants
+        broadcastCollaborationEvent('collaboration:session-shared', collaborationSession);
 
         const duration = performance.now() - startTime;
         console.log(`[CollaborationBridge] Session shared successfully in ${duration.toFixed(2)}ms`);
         
-        return result;
+        return collaborationSession;
       } catch (error) {
         console.error('[CollaborationBridge] Failed to share session:', error);
         throw error;
@@ -290,7 +300,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Collaboration ID is required');
         }
 
-        const { teamCollaborationService: tcs } = getTeamServices();
+        const { collaborationService: tcs } = getTeamServices();
         const result = await tcs.joinLiveSession(collaborationId, currentUserId);
         
         // Broadcast participant join to all session participants
@@ -321,7 +331,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Collaboration ID is required');
         }
 
-        const { teamCollaborationService: tcs } = getTeamServices();
+        const { collaborationService: tcs } = getTeamServices();
         const result = await tcs.leaveLiveSession(collaborationId, currentUserId);
         
         // Broadcast participant leave to all session participants
@@ -351,7 +361,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Team ID is required');
         }
 
-        const { teamCollaborationService: tcs, teamPermissionService: tps } = getTeamServices();
+        const { collaborationService: tcs, permissionService: tps } = getTeamServices();
         
         // Check team access permission
         const hasAccess = await tps.hasPermission(
@@ -392,7 +402,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Session ID, team ID, and note data are required');
         }
 
-        const { teamCollaborationService: tcs, teamPermissionService: tps } = getTeamServices();
+        const { collaborationService: tcs, permissionService: tps } = getTeamServices();
         
         // Check session access permission
         const hasAccess = await tps.hasPermission(
@@ -438,7 +448,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Note ID and updates are required');
         }
 
-        const { teamCollaborationService: tcs } = getTeamServices();
+        const { collaborationService: tcs } = getTeamServices();
         const updatedNote = await tcs.updateCollaborativeNote(
           data.noteId, currentUserId, data.updates
         );
@@ -472,7 +482,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Session ID and team ID are required');
         }
 
-        const { teamCollaborationService: tcs, teamPermissionService: tps } = getTeamServices();
+        const { collaborationService: tcs, permissionService: tps } = getTeamServices();
         
         // Check session access permission
         const hasAccess = await tps.hasPermission(
@@ -519,16 +529,14 @@ class CollaborationBridge implements ICollaborationBridge {
           close: () => {}
         };
 
-        const { teamWebSocketService: tws } = getTeamServices();
-        const result = await tws.handleConnection(mockWs, {
+        const { webSocketService: tws } = getTeamServices();
+        await tws.handleConnection(mockWs, {
           ...connectionInfo,
           userId: currentUserId
         });
 
         const duration = performance.now() - startTime;
         console.log(`[CollaborationBridge] WebSocket connected successfully in ${duration.toFixed(2)}ms`);
-        
-        return result;
       } catch (error) {
         console.error('[CollaborationBridge] Failed to connect WebSocket:', error);
         throw error;
@@ -548,7 +556,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Room ID is required');
         }
 
-        const { teamWebSocketService: tws } = getTeamServices();
+        const { webSocketService: tws } = getTeamServices();
         const result = await tws.joinRoom(data.roomId, currentUserId, data.permissions || {});
         
         // Broadcast room join to all windows
@@ -579,7 +587,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Room ID is required');
         }
 
-        const { teamWebSocketService: tws } = getTeamServices();
+        const { webSocketService: tws } = getTeamServices();
         const result = await tws.leaveRoom(roomId, currentUserId);
         
         // Broadcast room leave to all windows
@@ -608,14 +616,12 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Room ID and message are required');
         }
 
-        const { teamWebSocketService: tws } = getTeamServices();
-        const result = await tws.broadcastToRoom(data.roomId, {
+        const { webSocketService: tws } = getTeamServices();
+        await tws.broadcastToRoom(data.roomId, {
           type: 'room_message',
           content: data.message.content,
           from_user: currentUserId
         }, [currentUserId]);
-        
-        return result;
       } catch (error) {
         console.error('[CollaborationBridge] Failed to send room message:', error);
         throw error;
@@ -634,7 +640,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Team ID and message are required');
         }
 
-        const { teamWebSocketService: tws, teamPermissionService: tps } = getTeamServices();
+        const { webSocketService: tws, permissionService: tps } = getTeamServices();
         
         // Check team access permission
         const hasAccess = await tps.hasPermission(
@@ -645,13 +651,11 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Insufficient permissions to broadcast to team');
         }
 
-        const result = await tws.broadcastToTeam(data.teamId, {
+        await tws.broadcastToTeam(data.teamId, {
           type: 'team_message',
           content: data.message.content,
           from_user: currentUserId
         }, data.excludeUsers || []);
-        
-        return result;
       } catch (error) {
         console.error('[CollaborationBridge] Failed to broadcast to team:', error);
         throw error;
@@ -675,7 +679,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Team ID and status are required');
         }
 
-        const { teamWebSocketService: tws } = getTeamServices();
+        const { webSocketService: tws } = getTeamServices();
         await tws.updateUserPresence(currentUserId, data.teamId, data.status, data.metadata || {});
         
         // Broadcast presence update to all windows
@@ -705,7 +709,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Team ID is required');
         }
 
-        const { teamWebSocketService: tws, teamPermissionService: tps } = getTeamServices();
+        const { webSocketService: tws, permissionService: tps } = getTeamServices();
         
         // Check team access permission
         const hasAccess = await tps.hasPermission(
@@ -746,7 +750,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Team ID is required');
         }
 
-        const { teamWebSocketService: tws, teamCollaborationService: tcs, teamPermissionService: tps } = getTeamServices();
+        const { webSocketService: tws, collaborationService: tcs, permissionService: tps } = getTeamServices();
         
         // Check analytics permission
         const hasPermission = await tps.hasPermission(
@@ -794,7 +798,7 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Team ID is required');
         }
 
-        const { teamCollaborationService: tcs, teamPermissionService: tps } = getTeamServices();
+        const { collaborationService: tcs, permissionService: tps } = getTeamServices();
         
         // Check team access permission
         const hasAccess = await tps.hasPermission(
@@ -830,8 +834,8 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Collaboration ID is required');
         }
 
-        const { teamCollaborationService: tcs } = getTeamServices();
-        const result = await tcs.endCollaboration(collaborationId, currentUserId);
+        const { collaborationService: tcs } = getTeamServices();
+        await tcs.endCollaboration(collaborationId, currentUserId);
         
         // Broadcast session end to all participants
         broadcastCollaborationEvent('collaboration:session-ended', {
@@ -842,8 +846,6 @@ class CollaborationBridge implements ICollaborationBridge {
 
         const duration = performance.now() - startTime;
         console.log(`[CollaborationBridge] Session ended successfully in ${duration.toFixed(2)}ms`);
-        
-        return result;
       } catch (error) {
         console.error('[CollaborationBridge] Failed to end session:', error);
         throw error;
@@ -862,8 +864,8 @@ class CollaborationBridge implements ICollaborationBridge {
           throw new Error('Session ID and sync data are required');
         }
 
-        const { teamCollaborationService: tcs } = getTeamServices();
-        const result = await tcs.syncSessionData(data.sessionId, currentUserId, data.syncData);
+        const { collaborationService: tcs } = getTeamServices();
+        await tcs.syncSessionData(data.sessionId, currentUserId, data.syncData);
         
         // Broadcast sync update to all session participants
         broadcastCollaborationEvent('collaboration:session-synced', {
@@ -872,8 +874,6 @@ class CollaborationBridge implements ICollaborationBridge {
           synced_by: currentUserId,
           timestamp: new Date().toISOString()
         });
-        
-        return result;
       } catch (error) {
         console.error('[CollaborationBridge] Failed to sync session data:', error);
         throw error;
@@ -897,7 +897,6 @@ class CollaborationBridge implements ICollaborationBridge {
         });
 
         // Log error for monitoring and analytics
-        return { logged: true };
       } catch (error) {
         console.error('[CollaborationBridge] Failed to handle error:', error);
         throw error;
@@ -908,20 +907,12 @@ class CollaborationBridge implements ICollaborationBridge {
     registerCollaborationHandler('collaboration:cleanup', async (event) => {
       const startTime = performance.now();
       try {
-        const { teamWebSocketService: tws, teamCollaborationService: tcs } = getTeamServices();
-        const wsCleanup = tws.cleanup();
-        const collabCleanup = await tcs.cleanupExpiredSessions();
-        
-        const result = {
-          websocket_cleanup: wsCleanup,
-          collaboration_cleanup: collabCleanup,
-          timestamp: new Date().toISOString()
-        };
+        const { webSocketService: tws, collaborationService: tcs } = getTeamServices();
+        tws.cleanup();
+        await tcs.cleanupExpiredSessions();
 
         const duration = performance.now() - startTime;
         console.log(`[CollaborationBridge] Cleanup completed in ${duration.toFixed(2)}ms`);
-        
-        return result;
       } catch (error) {
         console.error('[CollaborationBridge] Failed to cleanup:', error);
         throw error;
@@ -934,7 +925,7 @@ class CollaborationBridge implements ICollaborationBridge {
    */
   private setupEventListeners(): void {
     try {
-      const { teamCollaborationService: tcs, teamWebSocketService: tws } = getTeamServices();
+      const { collaborationService: tcs, webSocketService: tws } = getTeamServices();
       
       // Collaboration service events
       if (tcs && tcs.on) {

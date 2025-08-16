@@ -12,7 +12,7 @@ const permissionRepository = require('../features/common/repositories/permission
 /**
  * Represents a window state name for header transitions
  */
-export type HeaderState = 'apikey' | 'permission' | 'main';
+export type HeaderState = 'apikey' | 'permission' | 'main' | 'hidden' | 'visible';
 
 /**
  * Represents a window name that can be managed
@@ -589,7 +589,7 @@ function createFeatureWindows(header: BrowserWindow, namesToCreate?: WindowName[
     show: false,
     frame: false,
     transparent: true,
-    vibrancy: false,
+    vibrancy: undefined,
     hasShadow: false,
     skipTaskbar: true,
     hiddenInMissionControl: true,
@@ -798,7 +798,7 @@ function createWindows(): Map<WindowName, BrowserWindow> {
     y: initialY,
     frame: false,
     transparent: true,
-    vibrancy: false,
+    vibrancy: undefined,
     hasShadow: false,
     alwaysOnTop: true,
     skipTaskbar: true,
@@ -812,7 +812,6 @@ function createWindows(): Map<WindowName, BrowserWindow> {
       preload: path.join(__dirname, '../preload.js'),
       backgroundThrottling: false,
       webSecurity: false,
-      enableRemoteModule: false,
       experimentalFeatures: false,
     },
     useContentSize: true,

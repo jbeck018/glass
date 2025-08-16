@@ -54,12 +54,10 @@ export interface PromptPreset {
   id: string;
   uid: string;
   title: string;
-  prompt_text: string;
-  model_provider: string;
-  model_name?: string;
-  created_at: number;
-  updated_at: number;
-  sync_state: 'clean' | 'dirty';
+  prompt: string;
+  is_default: number;
+  created_at: number | null;
+  sync_state: 'clean' | 'dirty' | 'syncing' | 'error';
 }
 
 export interface BatchData {
@@ -200,9 +198,7 @@ export const getPresets = async (): Promise<PromptPreset[]> => {
 
 export const createPreset = async (preset: {
   title: string;
-  prompt_text: string;
-  model_provider: string;
-  model_name?: string;
+  prompt: string;
 }): Promise<PromptPreset> => {
   const response = await apiCall('/api/presets', { 
     method: 'POST',
@@ -214,9 +210,7 @@ export const createPreset = async (preset: {
 
 export const updatePreset = async (id: string, preset: {
   title: string;
-  prompt_text: string;
-  model_provider: string;
-  model_name?: string;
+  prompt: string;
 }): Promise<void> => {
   const response = await apiCall(`/api/presets/${id}`, { 
     method: 'PUT',

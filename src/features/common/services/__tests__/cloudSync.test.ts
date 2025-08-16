@@ -14,6 +14,10 @@ import SimplePGLiteClient from '../pgliteClientSimple';
 jest.mock('../supabaseClient');
 jest.mock('../pgliteClientSimple');
 jest.mock('electron-store');
+jest.mock('../offlineSyncQueue');
+
+// Use fake timers to prevent setInterval timeout issues
+jest.useFakeTimers();
 
 describe('CloudSyncService', () => {
   let syncService: CloudSyncService;
@@ -25,6 +29,7 @@ describe('CloudSyncService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.clearAllTimers();
     
     mockSupabaseClient = supabaseClient as jest.Mocked<typeof supabaseClient>;
     mockPGLiteClient = new SimplePGLiteClient() as jest.Mocked<SimplePGLiteClient>;
@@ -34,6 +39,7 @@ describe('CloudSyncService', () => {
 
   afterEach(async () => {
     await syncService.cleanup();
+    jest.clearAllTimers();
   });
 
   describe('Initialization', () => {
@@ -535,15 +541,27 @@ describe('Integration Tests', () => {
   let errorHandler: SyncErrorHandler;
 
   beforeEach(() => {
+    jest.clearAllTimers();
     syncService = new CloudSyncService('integration-test');
     offlineQueue = new OfflineSyncQueue('integration-test');
     errorHandler = new SyncErrorHandler();
+    
+    // Track the queue for cleanup
+    if (global.activeQueues) {
+      global.activeQueues.add(offlineQueue);
+    }
   });
 
   afterEach(async () => {
     await syncService.cleanup();
     await offlineQueue.cleanup();
     errorHandler.cleanup();
+    jest.clearAllTimers();
+    
+    // Remove from tracked queues
+    if (global.activeQueues) {
+      global.activeQueues.delete(offlineQueue);
+    }
   });
 
   it('should integrate all sync components properly', async () => {

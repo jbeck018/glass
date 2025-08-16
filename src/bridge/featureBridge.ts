@@ -42,13 +42,39 @@ type IPCHandler<T extends IPCChannelName> = (
 ) => Promise<IPCChannelReturn<T>> | IPCChannelReturn<T>;
 
 /**
- * Register a type-safe IPC handler
+ * Track registered handlers to prevent duplicates
+ */
+const registeredHandlers = new Set<string>();
+
+/**
+ * Register a type-safe IPC handler with duplicate prevention
  */
 function registerHandler<T extends IPCChannelName>(
   channel: T,
   handler: IPCHandler<T>
 ): void {
+  if (registeredHandlers.has(channel)) {
+    console.warn(`[FeatureBridge] Handler '${channel}' is already registered, skipping duplicate registration`);
+    return;
+  }
+  
+  registeredHandlers.add(channel);
   ipcMain.handle(channel, handler);
+  console.log(`[FeatureBridge] Registered handler: ${channel}`);
+}
+
+/**
+ * Register a direct IPC handler with duplicate prevention (for legacy handlers)
+ */
+function registerDirectHandler(channel: string, handler: Function): void {
+  if (registeredHandlers.has(channel)) {
+    console.warn(`[FeatureBridge] Handler '${channel}' is already registered, skipping duplicate registration`);
+    return;
+  }
+  
+  registeredHandlers.add(channel);
+  ipcMain.handle(channel, handler);
+  console.log(`[FeatureBridge] Registered direct handler: ${channel}`);
 }
 
 /**
@@ -68,6 +94,8 @@ function broadcastToAllWindows(channel: string, data: unknown): void {
 interface IFeatureBridge {
   initialize(): Promise<void>;
   sendAskProgress(win: BrowserWindow, progress: unknown): void;
+  getRegisteredHandlers(): string[];
+  shutdown(): Promise<void>;
 }
 
 /**
@@ -358,14 +386,8 @@ class FeatureBridge implements IFeatureBridge {
       return await permissionService.checkKeychainCompleted();
     });
 
-    registerHandler('get-content-protection-status', async () => {
-      // This should be handled by windowBridge, but kept for compatibility
-      return false;
-    });
-
-    registerHandler('toggle-content-protection', async () => {
-      // This should be handled by windowBridge, but kept for compatibility
-    });
+    // Content protection handlers are now properly handled by windowBridge
+    // Removed duplicate registrations to prevent "Attempted to register a second handler" errors
   }
 
   /**
@@ -401,108 +423,98 @@ class FeatureBridge implements IFeatureBridge {
       app.quit();
     });
 
-    registerHandler('open-external', async (event, url) => {
-      const { shell } = require('electron');
-      await shell.openExternal(url);
-    });
+    // open-external handler is now properly handled by windowBridge with URL validation
+    // Removed duplicate registration to prevent "Attempted to register a second handler" errors
 
-    registerHandler('open-personalize-page', async () => {
-      const windowManager = require('../window/windowManager');
-      await windowManager.openLoginPage();
-    });
+    // open-personalize-page handler is now properly handled by windowBridge with error handling
+    // Removed duplicate registration to prevent "Attempted to register a second handler" errors
   }
 
   /**
    * Register utility IPC handlers
    */
   private registerUtilityHandlers(): void {
-    ipcMain.handle('get-preset-templates', () => {
+    registerDirectHandler('get-preset-templates', () => {
       return presetRepository.getPresetTemplates();
     });
 
-    ipcMain.handle('get-web-url', () => {
+    registerDirectHandler('get-web-url', () => {
       return process.env.pickleglass_WEB_URL || 'http://localhost:3000';
     });
 
     // Legacy handlers for backward compatibility
-    ipcMain.handle('settings:clear-api-key', async (event, { provider }) => {
+    registerDirectHandler('settings:clear-api-key', async (event, { provider }) => {
       await settingsService.clearApiKey(provider);
     });
 
-    ipcMain.handle('settings:set-selected-model', async (event, { type, modelId }) => {
+    registerDirectHandler('settings:set-selected-model', async (event, { type, modelId }) => {
       await settingsService.setSelectedModel(type, modelId);
     });
 
-    ipcMain.handle('settings:get-ollama-status', async () => {
+    registerDirectHandler('settings:get-ollama-status', async () => {
       return await settingsService.getOllamaStatus();
     });
 
-    ipcMain.handle('settings:ensure-ollama-ready', async () => {
+    registerDirectHandler('settings:ensure-ollama-ready', async () => {
       await settingsService.ensureOllamaReady();
     });
 
-    ipcMain.handle('settings:shutdown-ollama', async () => {
+    registerDirectHandler('settings:shutdown-ollama', async () => {
       await settingsService.shutdownOllama();
     });
 
-    ipcMain.handle('update-google-search-setting', async (event, enabled) => {
+    registerDirectHandler('update-google-search-setting', async (event, enabled) => {
       await listenService.handleUpdateGoogleSearchSetting(enabled);
     });
 
     // Additional LocalAI handlers
-    ipcMain.handle('localai:run-diagnostics', async (event, service) => {
+    registerDirectHandler('localai:run-diagnostics', async (event, service) => {
       return await localAIManager.runDiagnostics(service);
     });
 
-    ipcMain.handle('localai:repair-service', async (event, service) => {
+    registerDirectHandler('localai:repair-service', async (event, service) => {
       return await localAIManager.repairService(service);
     });
 
-    ipcMain.handle('localai:handle-error', async (event, { service, errorType, details }) => {
+    registerDirectHandler('localai:handle-error', async (event, { service, errorType, details }) => {
       return await localAIManager.handleError(service, errorType, details);
     });
 
-    ipcMain.handle('localai:get-all-states', async () => {
+    registerDirectHandler('localai:get-all-states', async () => {
       return await localAIManager.getAllServiceStates();
     });
 
     // Additional Ollama handlers
-    ipcMain.handle('ollama:install', async () => {
+    registerDirectHandler('ollama:install', async () => {
       await ollamaService.handleInstall();
     });
 
-    ipcMain.handle('ollama:start-service', async () => {
+    registerDirectHandler('ollama:start-service', async () => {
       await ollamaService.handleStartService();
     });
 
-    ipcMain.handle('ollama:get-models', async () => {
+    registerDirectHandler('ollama:get-models', async () => {
       return await ollamaService.handleGetModels();
     });
 
-    ipcMain.handle('ollama:is-model-installed', async (event, modelName) => {
+    registerDirectHandler('ollama:is-model-installed', async (event, modelName) => {
       return await ollamaService.handleIsModelInstalled(modelName);
     });
 
-    ipcMain.handle('ollama:warm-up-model', async (event, modelName) => {
+    registerDirectHandler('ollama:warm-up-model', async (event, modelName) => {
       await ollamaService.handleWarmUpModel(modelName);
     });
 
-    ipcMain.handle('ollama:auto-warm-up', async () => {
+    registerDirectHandler('ollama:auto-warm-up', async () => {
       await ollamaService.handleAutoWarmUp();
     });
 
-    ipcMain.handle('ollama:get-warm-up-status', async () => {
+    registerDirectHandler('ollama:get-warm-up-status', async () => {
       return await ollamaService.handleGetWarmUpStatus();
     });
 
-    // Additional Model handlers
-    ipcMain.handle('model:set-api-key', async (event, { provider, key }) => {
-      await modelStateService.setApiKey(provider, key);
-    });
-
-    ipcMain.handle('model:get-available-models', async (event, { type }) => {
-      return await modelStateService.getAvailableModels(type);
-    });
+    // Note: Model handlers are registered in registerModelHandlers() method
+    // Duplicate handlers removed to prevent "Attempted to register a second handler" errors
   }
 
   /**
@@ -575,6 +587,7 @@ class FeatureBridge implements IFeatureBridge {
   getStatus(): Record<string, unknown> {
     return {
       initialized: this.initialized,
+      handlers_registered: registeredHandlers.size,
       services: {
         settings: !!settingsService,
         auth: !!authService,
@@ -585,6 +598,26 @@ class FeatureBridge implements IFeatureBridge {
         permissions: !!permissionService
       }
     };
+  }
+
+  /**
+   * Get list of registered handlers
+   */
+  getRegisteredHandlers(): string[] {
+    return Array.from(registeredHandlers);
+  }
+
+  /**
+   * Shutdown the bridge and clean up handlers
+   */
+  async shutdown(): Promise<void> {
+    console.log('[FeatureBridge] Shutting down and removing handlers...');
+    
+    // Clear the handler registry
+    registeredHandlers.clear();
+    this.initialized = false;
+    
+    console.log('[FeatureBridge] Shutdown completed');
   }
 }
 

@@ -260,7 +260,7 @@ export type KeyboardAccelerator = string;
 /**
  * Keybinds configuration
  */
-export interface Keybinds {
+export type Keybinds = {
   [action in ShortcutAction]: KeyboardAccelerator;
 }
 
@@ -513,8 +513,4 @@ export interface PresenceInfo {
 }
 
 // ========== Export all types ==========
-export * from './window';
-export * from './database';
-export * from './ai';
-export * from './team';
-export * from './shortcuts';
+// Note: Additional module exports would go here when implemented

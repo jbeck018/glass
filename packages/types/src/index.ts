@@ -30,6 +30,14 @@ export {
   type CollaborationEvent,
   type TeamPermissions,
   type TeamAnalytics,
+  type TeamInfo,
+  type TeamMemberInfo,
+  type TeamCreationPayload,
+  type AnalyticsTimeRange,
+  type PermissionResource,
+  type PermissionAction,
+  type PermissionCheckRequest,
+  type PermissionCheckResult,
   // Export with aliases to avoid conflicts
   type TeamRole as TeamMemberRole,
   type Permission as TeamPermission

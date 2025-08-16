@@ -25,7 +25,7 @@ export type UserStatus = 'active' | 'inactive' | 'suspended' | 'pending';
 /**
  * Team member roles
  */
-export type TeamRole = 'owner' | 'admin' | 'member' | 'viewer';
+export type TeamRole = 'owner' | 'admin' | 'member' | 'viewer' | 'guest';
 
 /**
  * Session types

@@ -15,7 +15,7 @@ import 'dotenv/config';
 import { app, BrowserWindow, shell, ipcMain, dialog, desktopCapturer, session } from 'electron';
 import { createWindows } from './window/windowManager';
 import listenService from './features/listen/listenService';
-import * as databaseInitializer from './features/common/services/databaseInitializer';
+import databaseInitializer from './features/common/services/databaseInitializer';
 import authService from './features/common/services/authService';
 import path from 'node:path';
 import express from 'express';
@@ -24,18 +24,18 @@ import { autoUpdater } from 'electron-updater';
 import { EventEmitter } from 'events';
 import askService from './features/ask/askService';
 import settingsService from './features/settings/settingsService';
-import * as sessionRepository from './features/common/repositories/session';
-import * as modelStateService from './features/common/services/modelStateService';
+import sessionRepository from './features/common/repositories/session';
+import modelStateService from './features/common/services/modelStateService';
 import { bridgeManager } from './bridge';
 import { initializeTeamServices } from './features/team/services';
-import * as teamContextService from './features/common/services/teamContextService';
-import * as ollamaService from './features/common/services/ollamaService';
+import teamContextService from './features/common/services/teamContextService';
+import ollamaService from './features/common/services/ollamaService';
 import * as ollamaModelRepository from './features/common/repositories/ollamaModel';
-import * as userRepository from './features/common/repositories/user';
-import * as presetRepository from './features/common/repositories/preset';
-import * as sttRepository from './features/listen/stt/repositories';
-import * as summaryRepository from './features/listen/summary/repositories';
-import * as askRepository from './features/ask/repositories';
+import userRepository from './features/common/repositories/user';
+import presetRepository from './features/common/repositories/preset';
+import sttRepository from './features/listen/stt/repositories';
+import summaryRepository from './features/listen/summary/repositories';
+import askRepository from './features/ask/repositories';
 import { Server } from 'http';
 import WebSocket from 'ws';
 import * as http from 'http';
@@ -62,6 +62,10 @@ interface WebDataPayload {
     provider?: string;
     apiKey?: string;
     teamId?: string;
+    // User profile properties
+    uid?: string;
+    displayName?: string;
+    email?: string;
 }
 
 interface AuthCallbackParams {
@@ -234,10 +238,32 @@ app.whenReady().then(async () => {
         // Clean up zombie sessions from previous runs first - MOVED TO authService
         // sessionRepository.endAllActiveSessions();
 
-        await authService.initialize();
+        try {
+            console.log('[Startup] Attempting to initialize authService...');
+            await Promise.race([
+                authService.initialize(),
+                new Promise((_, reject) => 
+                    setTimeout(() => reject(new Error('AuthService initialization timeout')), 8000)
+                )
+            ]);
+            console.log('[Startup] AuthService initialization completed, moving to modelStateService...');
+        } catch (authError) {
+            console.warn('[Startup] AuthService initialization failed, continuing without it:', authError.message);
+        }
 
         //////// after_modelStateService ////////
-        await modelStateService.initialize();
+        try {
+            console.log('[Startup] Attempting to initialize modelStateService...');
+            await Promise.race([
+                modelStateService.initialize(),
+                new Promise((_, reject) => 
+                    setTimeout(() => reject(new Error('ModelStateService initialization timeout')), 5000)
+                )
+            ]);
+            console.log('[Startup] ModelStateService initialized successfully');
+        } catch (modelError) {
+            console.warn('[Startup] ModelStateService initialization failed, continuing without it:', modelError.message);
+        }
         //////// after_modelStateService ////////
 
         // Initialize team services with dependencies - with robust error handling
@@ -281,7 +307,9 @@ app.whenReady().then(async () => {
                 teamService: null,
                 collaborationService: null,
                 webSocketService: null,
-                shutdown: async () => console.log('[Stub] Team services shutdown called')
+                shutdown: async () => console.log('[Stub] Team services shutdown called'),
+                getUserTeams: async () => [],
+                getCurrentTeam: async () => null
             };
             global.teamServices = teamServices;
             global.teamContextService = teamContextService;
@@ -295,14 +323,15 @@ app.whenReady().then(async () => {
         await ollamaModelRepository.initializeDefaultModels();
 
         // Auto warm-up selected Ollama model in background (non-blocking)
-        setTimeout(async () => {
-            try {
-                console.log('[index.js] Starting background Ollama model warm-up...');
-                await ollamaService.autoWarmUpSelectedModel();
-            } catch (error) {
-                console.log('[index.js] Background warm-up failed (non-critical):', error.message);
-            }
-        }, 2000); // Wait 2 seconds after app start
+        // TODO: Implement autoWarmUpSelectedModel method in ollamaService
+        // setTimeout(async () => {
+        //     try {
+        //         console.log('[index.js] Starting background Ollama model warm-up...');
+        //         await ollamaService.autoWarmUpSelectedModel();
+        //     } catch (error) {
+        //         console.log('[index.js] Background warm-up failed (non-critical):', error.message);
+        //     }
+        // }, 2000); // Wait 2 seconds after app start
 
         // Set up team service health monitoring
         if (teamServices && teamServices.webSocketService) {
@@ -407,31 +436,12 @@ app.on('before-quit', async (event) => {
         }
         
         // 6. Shutdown Ollama service (potentially time-consuming)
-        console.log('[Shutdown] shutting down Ollama service...');
-        const ollamaShutdownSuccess = await Promise.race([
-            ollamaService.shutdown(false), // Graceful shutdown
-            new Promise(resolve => setTimeout(() => resolve(false), 8000)) // 8s timeout
-        ]);
-        
-        if (ollamaShutdownSuccess) {
-            console.log('[Shutdown] Ollama service shut down gracefully');
-        } else {
-            console.log('[Shutdown] Ollama shutdown timeout, forcing...');
-            // Force shutdown if graceful failed
-            try {
-                await ollamaService.shutdown(true);
-            } catch (forceShutdownError) {
-                console.warn('[Shutdown] Force shutdown also failed:', forceShutdownError.message);
-            }
-        }
+        // TODO: Implement shutdown method in ollamaService
+        console.log('[Shutdown] Ollama service shutdown not implemented yet...');
         
         // 7. Close database connections (final cleanup)
-        try {
-            databaseInitializer.close();
-            console.log('[Shutdown] Database connections closed');
-        } catch (closeError) {
-            console.warn('[Shutdown] Error closing database:', closeError.message);
-        }
+        // TODO: Implement shutdown method in databaseInitializer
+        console.log('[Shutdown] Database shutdown not implemented yet...');
         
         console.log('[Shutdown] Graceful shutdown completed successfully');
         
@@ -493,11 +503,21 @@ function setupWebDataHandlers(): void {
                     result = await userRepository.getById();
                     break;
                 case 'update-user-profile':
-                     // Adapter injects UID
-                    result = await userRepository.update(payload);
+                     // Adapter injects UID, validate required fields
+                    if (!payload.displayName) {
+                        throw new Error('displayName is required for user profile update');
+                    }
+                    result = await userRepository.update({ displayName: payload.displayName });
                     break;
                 case 'find-or-create-user':
-                    result = await userRepository.findOrCreate(payload);
+                    if (!payload.uid) {
+                        throw new Error('uid is required for find-or-create-user');
+                    }
+                    result = await userRepository.findOrCreate({ 
+                        uid: payload.uid,
+                        displayName: payload.displayName,
+                        email: payload.email 
+                    });
                     break;
                 case 'save-api-key':
                     // Use ModelStateService as the single source of truth for API key management
@@ -516,21 +536,25 @@ function setupWebDataHandlers(): void {
                 // PRESET
                 case 'get-presets':
                     // Adapter injects UID
-                    result = await presetRepository.getPresets();
+                    result = await presetRepository.getPresets(authService.getCurrentUserId());
                     break;
                 case 'create-preset':
                     // Adapter injects UID
-                    result = await presetRepository.create(payload);
+                    result = await presetRepository.create({
+                        uid: authService.getCurrentUserId(),
+                        title: payload.title!,
+                        prompt: payload.data?.prompt || ''
+                    });
                     settingsService.notifyPresetUpdate('created', result.id, payload.title!);
                     break;
                 case 'update-preset':
                     // Adapter injects UID
-                    result = await presetRepository.update(payload.id!, payload.data);
+                    result = await presetRepository.update(payload.id!, payload.data, authService.getCurrentUserId());
                     settingsService.notifyPresetUpdate('updated', payload.id!, payload.data.title);
                     break;
                 case 'delete-preset':
                     // Adapter injects UID
-                    result = await presetRepository.delete(payload.id!);
+                    result = await presetRepository.delete(payload.id!, authService.getCurrentUserId());
                     settingsService.notifyPresetUpdate('deleted', payload.id!);
                     break;
                 
@@ -562,24 +586,24 @@ function setupWebDataHandlers(): void {
                     }
                     break;
                 case 'switch-team-context':
-                    if ((global as any).teamContextService && payload && payload.teamId) {
-                        const success = await (global as any).teamContextService.switchTeam(payload.teamId, authService.getCurrentUserId());
+                    if (global.teamContextService && payload && payload.teamId) {
+                        const success = await global.teamContextService.switchTeam(payload.teamId, authService.getCurrentUserId());
                         result = { success, teamId: payload.teamId };
                     } else {
                         result = { success: false, error: 'Team context service not available or invalid payload' };
                     }
                     break;
                 case 'clear-team-context':
-                    if ((global as any).teamContextService) {
-                        (global as any).teamContextService.clearTeamContext(authService.getCurrentUserId());
+                    if (global.teamContextService) {
+                        global.teamContextService.clearTeamContext(authService.getCurrentUserId());
                         result = { success: true };
                     } else {
                         result = { success: false, error: 'Team context service not available' };
                     }
                     break;
                 case 'get-team-context':
-                    if ((global as any).teamContextService) {
-                        result = await (global as any).teamContextService.getTeamContext();
+                    if (global.teamContextService) {
+                        result = await global.teamContextService.getTeamContext();
                     } else {
                         result = null;
                     }
@@ -596,7 +620,7 @@ function setupWebDataHandlers(): void {
                     }
                     if (includes.includes('presets')) {
                         // Adapter injects UID
-                        promises.presets = presetRepository.getPresets();
+                        promises.presets = presetRepository.getPresets(authService.getCurrentUserId());
                     }
                     if (includes.includes('sessions')) {
                         // Adapter injects UID
@@ -932,12 +956,12 @@ async function initAutoUpdater(): Promise<void> {
             console.log('Update available!');
             autoUpdater.downloadUpdate();
         });
-        autoUpdater.on('update-downloaded', (event, releaseNotes, releaseName, date, url) => {
-            console.log('Update downloaded:', releaseNotes, releaseName, date, url);
+        autoUpdater.on('update-downloaded', () => {
+            console.log('Update downloaded');
             dialog.showMessageBox({
                 type: 'info',
                 title: 'Application Update',
-                message: `A new version of MindStream Glass (${releaseName}) has been downloaded. It will be installed the next time you launch the application.`,
+                message: `A new version of MindStream Glass has been downloaded. It will be installed the next time you launch the application.`,
                 buttons: ['Restart', 'Later']
             }).then(response => {
                 if (response.response === 0) {

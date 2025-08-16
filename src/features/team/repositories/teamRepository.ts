@@ -425,6 +425,40 @@ class TeamRepository extends BaseSupabaseRepository {
     }
 
     /**
+     * Find team by ID
+     * @param {string} teamId - Team ID
+     * @returns {Promise<Team|null>} Team or null if not found
+     */
+    async findById(teamId: string): Promise<Team | null> {
+        try {
+            return await this.findByField('id', teamId);
+        } catch (error) {
+            console.error('Failed to find team by ID:', error);
+            return null;
+        }
+    }
+
+    /**
+     * Update team
+     * @param {string} teamId - Team ID
+     * @param {Object} updateData - Data to update
+     * @param {string} userId - User performing the update
+     * @returns {Promise<Team>} Updated team
+     */
+    async updateTeam(teamId: string, updateData: Partial<Team>, userId: string): Promise<Team> {
+        try {
+            const updatedTeam = await this.update(teamId, updateData);
+            if (!updatedTeam) {
+                throw new Error('Failed to update team');
+            }
+            return updatedTeam;
+        } catch (error) {
+            console.error('Failed to update team:', error);
+            throw error;
+        }
+    }
+
+    /**
      * Get team statistics
      * @param {string} teamId - Team ID
      * @returns {Promise<Object>} Team statistics

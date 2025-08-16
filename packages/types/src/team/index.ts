@@ -297,7 +297,7 @@ export interface TeamActivityMetrics {
   sharedSessions: number;
   topContributors: Array<{
     userId: string;
-    displayName: string;
+    display_name: string;
     sessionCount: number;
     transcriptCount: number;
     contributionScore: number;
@@ -390,7 +390,7 @@ export interface TeamAnalytics {
  */
 export interface CollaborationParticipant {
   userId: string;
-  displayName: string;
+  display_name: string;
   role: TeamRole;
   joinedAt: number; // timestamp
   lastActiveAt: number; // timestamp

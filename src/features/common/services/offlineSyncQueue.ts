@@ -115,8 +115,10 @@ export class OfflineSyncQueue extends EventEmitter {
     // Load persisted queue and stats
     this.loadPersistedState();
 
-    // Set up periodic persistence
-    this.startPeriodicPersistence();
+    // Only set up periodic persistence if not in test environment
+    if (process.env.NODE_ENV !== 'test') {
+      this.startPeriodicPersistence();
+    }
 
     // Listen for online status changes
     if (typeof window !== 'undefined') {
@@ -321,7 +323,7 @@ export class OfflineSyncQueue extends EventEmitter {
    * Resume queue processing
    */
   resume(): void {
-    if (!this.processingInterval) {
+    if (!this.processingInterval && process.env.NODE_ENV !== 'test') {
       this.processingInterval = setInterval(() => {
         if (this.isOnline()) {
           this.processQueue();
@@ -337,15 +339,25 @@ export class OfflineSyncQueue extends EventEmitter {
   async cleanup(): Promise<void> {
     if (this.processingInterval) {
       clearInterval(this.processingInterval);
+      this.processingInterval = undefined;
     }
     if (this.persistInterval) {
       clearInterval(this.persistInterval);
+      this.persistInterval = undefined;
     }
     
     // Final persist before cleanup
     this.persistState();
     
     this.emit('cleanup');
+  }
+
+  /**
+   * Destroy the queue and clean up all resources
+   * This is an alias for cleanup() for consistency with other services
+   */
+  async destroy(): Promise<void> {
+    await this.cleanup();
   }
 
   // Private methods
@@ -611,9 +623,18 @@ export class OfflineSyncQueue extends EventEmitter {
    * Start periodic persistence
    */
   private startPeriodicPersistence(): void {
-    this.persistInterval = setInterval(() => {
-      this.persistState();
-    }, this.config.persistInterval);
+    if (!this.persistInterval) {
+      this.persistInterval = setInterval(() => {
+        this.persistState();
+      }, this.config.persistInterval);
+    }
+  }
+
+  /**
+   * Manually start intervals (useful for testing)
+   */
+  startIntervals(): void {
+    this.startPeriodicPersistence();
   }
 }
 

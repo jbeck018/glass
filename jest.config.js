@@ -62,7 +62,9 @@ module.exports = {
     '^electron$': '<rootDir>/tests/mocks/electron.js',
     // Mock PGLite and Supabase
     '^@electric-sql/pglite$': '<rootDir>/tests/mocks/pglite.js',
-    '^@supabase/supabase-js$': '<rootDir>/tests/mocks/supabase.js'
+    '^@supabase/supabase-js$': '<rootDir>/tests/mocks/supabase.js',
+    // Mock OfflineSyncQueue to prevent timer issues
+    '^.*offlineSyncQueue$': '<rootDir>/tests/mocks/offlineSyncQueue.js'
   },
   
   // Coverage configuration - temporarily disabled to get tests running

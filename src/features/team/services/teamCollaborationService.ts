@@ -274,7 +274,7 @@ export class TeamCollaborationService extends EventEmitter {
       // Notify team members
       this.notifyTeamMembers(teamId, 'session_started', {
         sessionId,
-        creator: user.display_name,
+        creator: user.displayName,
         type: session.type,
         title: session.title
       });
@@ -336,7 +336,7 @@ export class TeamCollaborationService extends EventEmitter {
       // Notify other participants
       this.notifySessionParticipants(sessionId, 'participant_joined', {
         userId,
-        userName: user.display_name,
+        userName: user.displayName,
         participants: await this.getSessionParticipantDetails(sessionId)
       }, [userId]);
 
@@ -507,7 +507,7 @@ export class TeamCollaborationService extends EventEmitter {
         contentId: randomUUID(),
         sessionId,
         userId,
-        userName: user?.display_name || 'Unknown',
+        userName: user?.displayName || 'Unknown',
         content,
         sharedAt: new Date().toISOString(),
         type: content.type || 'text'
@@ -549,7 +549,7 @@ export class TeamCollaborationService extends EventEmitter {
         sessionId,
         contentId,
         userId,
-        userName: user?.display_name || 'Unknown',
+        userName: user?.displayName || 'Unknown',
         comment,
         createdAt: new Date().toISOString()
       };

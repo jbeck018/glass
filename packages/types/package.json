@@ -2,29 +2,33 @@
   "name": "@mindstream/types",
   "version": "0.2.4",
   "description": "Shared TypeScript type definitions for MindStream Glass",
-  "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
     },
     "./database": {
-      "types": "./dist/database/index.d.ts",
-      "import": "./dist/database/index.js"
+      "types": "./dist/database/schema.d.ts",
+      "import": "./dist/database/schema.js",
+      "require": "./dist/database/schema.js"
     },
     "./ipc": {
-      "types": "./dist/ipc/index.d.ts",
-      "import": "./dist/ipc/index.js"
+      "types": "./dist/ipc/channels.d.ts",
+      "import": "./dist/ipc/channels.js",
+      "require": "./dist/ipc/channels.js"
     },
     "./ai": {
-      "types": "./dist/ai/index.d.ts",
-      "import": "./dist/ai/index.js"
+      "types": "./dist/ai/providers.d.ts",
+      "import": "./dist/ai/providers.js",
+      "require": "./dist/ai/providers.js"
     },
     "./team": {
       "types": "./dist/team/index.d.ts",
-      "import": "./dist/team/index.js"
+      "import": "./dist/team/index.js",
+      "require": "./dist/team/index.js"
     }
   },
   "files": [

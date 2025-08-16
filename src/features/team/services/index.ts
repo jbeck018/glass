@@ -28,6 +28,9 @@ interface TeamServicesCollection {
   permissionService?: typeof teamPermissionService;
   webSocketService?: typeof teamWebSocketService;
   teamRepository?: TeamRepository;
+  shutdown?: () => Promise<void>;
+  getUserTeams?: (userId: string) => Promise<any[]>;
+  getCurrentTeam?: (userId: string) => Promise<any>;
 }
 
 /**
@@ -60,7 +63,24 @@ class TeamServicesFactory {
         collaborationService: teamCollaborationService,
         analyticsService: teamAnalyticsService,
         permissionService: teamPermissionService,
-        webSocketService: teamWebSocketService
+        webSocketService: teamWebSocketService,
+        // Utility methods
+        shutdown: async () => {
+          console.log('[TeamServices] Shutting down team services...');
+          if (teamWebSocketService && typeof teamWebSocketService.cleanup === 'function') {
+            teamWebSocketService.cleanup();
+          }
+        },
+        getUserTeams: async (userId: string) => {
+          // Placeholder - would delegate to teamService when available
+          console.warn('[TeamServices] getUserTeams called but teamService not available');
+          return [];
+        },
+        getCurrentTeam: async (userId: string) => {
+          // Placeholder - would delegate to teamService when available
+          console.warn('[TeamServices] getCurrentTeam called but teamService not available');
+          return null;
+        }
       };
 
       this.setupServiceIntegration();

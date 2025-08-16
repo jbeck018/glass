@@ -63,7 +63,7 @@ interface DatabaseClient {
 
 // Team repository interface
 interface ITeamRepository {
-  createTeam(teamData: Partial<Team>, creatorUserId: string): Promise<Team>;
+  createTeam(teamData: { name: string; billing_plan?: string; settings?: Record<string, any> }, creatorUserId: string): Promise<Team>;
   getUserRole(teamId: string, userId: string): Promise<{ role: TeamRole } | null>;
   hasPermission(teamId: string, userId: string, resource: string, action: string): Promise<boolean>;
   getTeamMembers(teamId: string): Promise<TeamMemberInfo[]>;
@@ -218,8 +218,15 @@ export class TeamService {
     }
 
     try {
+      // Transform TeamCreationPayload to format expected by repository
+      const repositoryTeamData = {
+        name: teamData.name,
+        billing_plan: 'starter', // default plan
+        settings: teamData.settings || {} // Repository will handle JSON stringification
+      };
+      
       // Create team with creator as admin
-      const team = await this.teamRepo.createTeam(teamData, creatorUserId);
+      const team = await this.teamRepo.createTeam(repositoryTeamData, creatorUserId);
 
       // Update user's default team if they don't have one
       if (this.userService && typeof this.userService.setDefaultTeamIfEmpty === 'function') {
@@ -708,7 +715,6 @@ export class TeamService {
       ...team,
       members,
       stats,
-      settings,
       recentActivity: activity,
       currentUserRole: userRole,
       // Add computed fields for TeamInfo

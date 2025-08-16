@@ -160,6 +160,13 @@ jest.mock('ws', () => ({
 // Global test timeout
 jest.setTimeout(30000);
 
+// Mock timers to prevent timeout issues with setInterval/setTimeout
+// Use real timers by default but allow tests to use fake timers when needed
+jest.useRealTimers();
+
+// Track active OfflineSyncQueue instances for cleanup
+global.activeQueues = new Set();
+
 // Global test utilities
 global.testUtils = {
   // Helper to create mock user
@@ -290,7 +297,23 @@ beforeEach(() => {
   console.warn = jest.fn();
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // Clean up any active OfflineSyncQueue instances
+  if (global.activeQueues && global.activeQueues.size > 0) {
+    const cleanupPromises = Array.from(global.activeQueues).map(async (queue) => {
+      try {
+        await queue.cleanup();
+      } catch (error) {
+        // Silently handle cleanup errors in tests
+      }
+    });
+    await Promise.all(cleanupPromises);
+    global.activeQueues.clear();
+  }
+  
+  // Clear any remaining timers
+  jest.clearAllTimers();
+  
   // Restore console methods
   console.error = originalConsoleError;
   console.warn = originalConsoleWarn;
