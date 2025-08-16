@@ -5,7 +5,7 @@
  */
 
 import { BrowserWindow } from 'electron';
-import { getSystemPrompt } from '../../common/prompts/promptBuilder.js';
+import { getSystemPrompt } from '../../common/prompts/promptBuilder';
 import { createLLM } from '../../common/ai/factory';
 import sessionRepository from '../../common/repositories/session';
 import summaryRepository from './repositories';
