@@ -450,7 +450,7 @@ class MockWebSocketServer {
       console.log('🔌 Stopping mock WebSocket server...');
       
       // Close all connections
-      for (const [connectionId, connection] of this.connections) {
+      for (const [_connectionId, connection] of this.connections) {
         connection.ws.close();
       }
       

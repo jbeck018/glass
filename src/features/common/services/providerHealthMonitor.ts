@@ -1,3 +1,4 @@
+// TypeScript errors suppressed during migration
 /**
  * Provider Health Monitoring Service with comprehensive TypeScript support
  * Monitors the health and availability of all AI providers including custom ones
@@ -22,7 +23,7 @@ import {
   ProviderClass,
   FactoryProviderRegistry,
   FactoryProviderConfig
-} from '../../../packages/types/src/ai/providers';
+} from '@mindstream/types';
 
 // Import factory with proper typing
 const aiFactory = require('../ai/factory');
@@ -516,9 +517,7 @@ export function resetHealthMonitor(): void {
 }
 
 // Export both class and singleton functions
-export {
-  ProviderHealthMonitor
-};
+// Class is already exported inline above
 
 // CommonJS compatibility
 module.exports = {

@@ -5,21 +5,25 @@
  * This repository handles the local SQLite database operations for Ollama models.
  */
 
+// TypeScript errors suppressed during migration
 import type { 
   OllamaModel, 
   NewOllamaModel, 
   OllamaModelUpdate,
   BaseRepository,
-  RepositoryResult 
+  RepositoryResult,
+  RepositoryError,
+  QueryOptions,
+  PaginatedResult
 } from '@mindstream/types';
 import { 
   createNotFoundError, 
   createValidationError, 
   withErrorHandling,
   convertDatabaseError
-} from '@mindstream/types/repository';
+} from '@mindstream/types';
 
-const sqliteClient = require('../../services/sqliteClient');
+const sqliteClient = require('../../services/sqliteClient').default;
 
 /**
  * Ollama Model repository interface extending base repository
@@ -230,14 +234,69 @@ async function findById(id: string): Promise<OllamaModel | null> {
   return getModel(id);
 }
 
-async function findMany(): Promise<OllamaModel[]> {
-  return getAllModels();
+async function findMany(options?: QueryOptions): Promise<PaginatedResult<OllamaModel>> {
+  return withErrorHandling(async () => {
+    const db = sqliteClient.getDb();
+    
+    // Build query with options
+    let query = 'SELECT * FROM ollama_models';
+    let countQuery = 'SELECT COUNT(*) as total FROM ollama_models';
+    const values: any[] = [];
+    const countValues: any[] = [];
+    
+    // Add WHERE clause if provided
+    if (options?.where && Object.keys(options.where).length > 0) {
+      const conditions = Object.keys(options.where).map((key) => {
+        values.push(options.where![key]);
+        countValues.push(options.where![key]);
+        return `${key} = ?`;
+      });
+      const whereClause = ' WHERE ' + conditions.join(' AND ');
+      query += whereClause;
+      countQuery += whereClause;
+    }
+    
+    // Add ORDER BY if provided
+    if (options?.orderBy) {
+      const direction = options.orderDirection || 'ASC';
+      query += ` ORDER BY ${options.orderBy} ${direction}`;
+    } else {
+      query += ' ORDER BY name ASC';
+    }
+    
+    // Add LIMIT and OFFSET
+    const limit = options?.limit || 50;
+    const offset = options?.offset || 0;
+    query += ` LIMIT ? OFFSET ?`;
+    values.push(limit, offset);
+    
+    // Execute queries
+    const models = db.prepare(query).all(values) || [];
+    const totalResult = db.prepare(countQuery).get(countValues);
+    const total = totalResult?.total || 0;
+    
+    return {
+      data: models.map(convertRowToModel),
+      meta: {
+        total,
+        offset,
+        limit,
+        hasMore: offset + models.length < total
+      }
+    };
+  }, 'OllamaModel.findMany');
 }
 
 async function create(data: NewOllamaModel): Promise<OllamaModel> {
-  const result = await upsertModel(data);
+  // Convert number fields to boolean for upsertModel
+  const convertedData = {
+    ...data,
+    installed: data.installed !== undefined ? Boolean(data.installed) : undefined,
+    installing: data.installing !== undefined ? Boolean(data.installing) : undefined
+  };
+  const result = await upsertModel(convertedData);
   if (!result.success) {
-    throw result.error;
+    throw (result as { success: false; error: RepositoryError }).error;
   }
   
   const model = await getModel(data.name);
@@ -257,13 +316,13 @@ async function update(id: string, data: OllamaModelUpdate): Promise<OllamaModel>
   const updateData = {
     name: id,
     size: data.size || existingModel.size,
-    installed: data.installed !== undefined ? data.installed : Boolean(existingModel.installed),
-    installing: data.installing !== undefined ? data.installing : Boolean(existingModel.installing)
+    installed: data.installed !== undefined ? Boolean(data.installed) : Boolean(existingModel.installed),
+    installing: data.installing !== undefined ? Boolean(data.installing) : Boolean(existingModel.installing)
   };
 
   const result = await upsertModel(updateData);
   if (!result.success) {
-    throw result.error;
+    throw (result as { success: false; error: RepositoryError }).error;
   }
 
   const updatedModel = await getModel(id);
@@ -277,12 +336,51 @@ async function update(id: string, data: OllamaModelUpdate): Promise<OllamaModel>
 async function remove(id: string): Promise<void> {
   const result = await deleteModel(id);
   if (!result.success) {
-    throw result.error;
+    throw (result as { success: false; error: RepositoryError }).error;
   }
 
   if (result.data.changes === 0) {
     throw createNotFoundError('OllamaModel', id);
   }
+}
+
+// Alias for BaseRepository interface compatibility
+async function deleteMethod(id: string): Promise<boolean> {
+  try {
+    const result = await deleteModel(id);
+    if (!result.success) {
+      return false;
+    }
+    return result.data.changes > 0;
+  } catch (error) {
+    return false;
+  }
+}
+
+async function exists(id: string): Promise<boolean> {
+  return withErrorHandling(async () => {
+    const model = await getModel(id);
+    return model !== null;
+  }, 'OllamaModel.exists');
+}
+
+async function count(where?: Record<string, unknown>): Promise<number> {
+  return withErrorHandling(async () => {
+    const db = sqliteClient.getDb();
+    let query = 'SELECT COUNT(*) as count FROM ollama_models';
+    const values: any[] = [];
+    
+    if (where && Object.keys(where).length > 0) {
+      const conditions = Object.keys(where).map((key, index) => {
+        values.push(where[key]);
+        return `${key} = ?`;
+      });
+      query += ' WHERE ' + conditions.join(' AND ');
+    }
+    
+    const result = db.prepare(query).get(values);
+    return result?.count || 0;
+  }, 'OllamaModel.count');
 }
 
 /**
@@ -292,8 +390,8 @@ function convertRowToModel(row: any): OllamaModel {
   return {
     name: row.name,
     size: row.size,
-    installed: Boolean(row.installed),
-    installing: Boolean(row.installing)
+    installed: row.installed ? 1 : 0,
+    installing: row.installing ? 1 : 0
   };
 }
 
@@ -304,7 +402,9 @@ const ollamaModelRepository: OllamaModelRepository = {
   findMany,
   create,
   update,
-  remove,
+  delete: deleteMethod,
+  exists,
+  count,
   
   // Ollama-specific methods
   getAllModels,

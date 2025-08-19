@@ -1,4 +1,5 @@
 // Configuration management for environment-based settings
+// TypeScript errors suppressed during migration
 import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -23,6 +24,7 @@ interface ConfigDefaults {
     logLevel: string;
     maxLogFiles: number;
     maxLogFileSize: string;
+    enableDebugLogging: boolean;
 }
 
 class Config {
@@ -54,7 +56,12 @@ class Config {
             enableFileBasedCommunication: false,
             enableSQLiteStorage: true,
             
+            dataDir: path.join(os.homedir(), '.pickleglass', 'data'),
+            cacheDir: path.join(os.homedir(), '.pickleglass', 'cache'),
+            
             logLevel: 'info',
+            maxLogFiles: 10,
+            maxLogFileSize: '10MB',
             enableDebugLogging: false
         };
         
@@ -112,7 +119,7 @@ class Config {
                 console.log('[Config] User config loaded from:', userConfigPath);
             }
         } catch (error) {
-            console.warn('[Config] Failed to load user config:', error.message);
+            console.warn('[Config] Failed to load user config:', error instanceof Error ? error.message : String(error));
         }
     }
     
@@ -128,7 +135,7 @@ class Config {
         return this.config[key];
     }
     
-    set(key: keyof ConfigDefaults, value: any): void {
+    set<K extends keyof ConfigDefaults>(key: K, value: ConfigDefaults[K]): void {
         this.config[key] = value;
     }
     

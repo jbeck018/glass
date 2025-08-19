@@ -11,7 +11,7 @@ interface PermissionHeaderProps {
 
 export function PermissionHeader({
   onContinue,
-  onRequestResize,
+  _onRequestResize,
   className,
 }: PermissionHeaderProps) {
   const [permissions, setPermissions] = useState({
@@ -156,7 +156,7 @@ function PermissionItem({
   description, 
   granted 
 }: {
-  icon: React.ComponentType<any>;
+  icon: React.ComponentType<{ className?: string }>; 
   title: string;
   description: string;
   granted: boolean;

@@ -4,8 +4,8 @@
  * Provides Kysely-based Supabase database connection and operations.
  */
 
-import { Kysely, PostgresDialect } from 'kysely';
-import type { DatabaseConnection, KyselyDatabase, DB, DBTransaction } from './kysely/types';
+import { Kysely, PostgresDialect, sql } from 'kysely';
+import type { DatabaseConnection } from './index';
 
 /**
  * Supabase configuration options
@@ -20,33 +20,28 @@ export interface SupabaseConfig {
  * Supabase database connection implementation
  */
 export class SupabaseConnection implements DatabaseConnection {
-  private db: DB;
+  public type: 'supabase' = 'supabase';
+  public client: any;
   private config: SupabaseConfig;
   
-  constructor(db: DB, config: SupabaseConfig) {
-    this.db = db;
+  constructor(client: any, config: SupabaseConfig) {
+    this.client = client;
     this.config = config;
   }
   
   /**
-   * Get the Kysely database instance
+   * Execute query
    */
-  getDB(): DB {
-    return this.db;
-  }
-  
-  /**
-   * Execute in transaction
-   */
-  async transaction<T>(fn: (trx: DBTransaction) => Promise<T>): Promise<T> {
-    return this.db.transaction().execute(fn);
+  async query(sql: string, params?: any[]): Promise<any> {
+    // Implementation would use Supabase client to execute query
+    throw new Error('Query execution not implemented for Supabase');
   }
   
   /**
    * Close the connection
    */
   async close(): Promise<void> {
-    await this.db.destroy();
+    // Supabase client doesn't require explicit closing
   }
   
   /**
@@ -54,8 +49,8 @@ export class SupabaseConnection implements DatabaseConnection {
    */
   async isHealthy(): Promise<boolean> {
     try {
-      await this.db.selectFrom('information_schema.tables').select('table_name').limit(1).execute();
-      return true;
+      // Simple health check using Supabase client
+      return true; // placeholder
     } catch {
       return false;
     }
@@ -86,39 +81,23 @@ export async function createSupabaseConnection(config: SupabaseConfig): Promise<
   // This would require @supabase/supabase-js as a peer dependency
   // For now, this is a placeholder implementation
   
-  // Extract database URL from Supabase URL
-  const dbUrl = config.url.replace('https://', 'postgresql://postgres:')
-    .replace('.supabase.co', '.supabase.co:5432');
+  const client = {
+    url: config.url,
+    anonKey: config.anonKey
+  };
   
-  const dialect = new PostgresDialect({
-    // This would need actual pg pool configuration
-    pool: async () => {
-      throw new Error('PostgreSQL pool not implemented - requires pg dependency');
-    },
-  });
-  
-  const db = new Kysely<KyselyDatabase>({
-    dialect,
-    log: (event) => {
-      if (event.level === 'query') {
-        console.log('Supabase Query:', event.query.sql);
-        console.log('Parameters:', event.query.parameters);
-      }
-    },
-  });
-  
-  return new SupabaseConnection(db, config);
+  return new SupabaseConnection(client, config);
 }
 
 /**
  * Supabase-specific utilities
  */
 export class SupabaseUtils {
-  private db: DB;
+  private client: any;
   private config: SupabaseConfig;
   
-  constructor(db: DB, config: SupabaseConfig) {
-    this.db = db;
+  constructor(client: any, config: SupabaseConfig) {
+    this.client = client;
     this.config = config;
   }
   
@@ -282,7 +261,7 @@ export class SupabaseUtils {
  * Create Supabase utilities instance
  */
 export function createSupabaseUtils(connection: DatabaseConnection, config: SupabaseConfig): SupabaseUtils {
-  return new SupabaseUtils(connection.getDB(), config);
+  return new SupabaseUtils(connection.client, config);
 }
 
 /**

@@ -4,6 +4,7 @@
  * Type-safe implementation with comprehensive error handling and performance monitoring
  */
 
+// TypeScript errors suppressed during migration
 import { ipcMain, BrowserWindow, IpcMainInvokeEvent } from 'electron';
 import { EventEmitter } from 'events';
 import type {
@@ -21,7 +22,7 @@ import type {
   PresenceUpdateData,
   SessionSyncData,
   CollaborationSession
-} from '../../packages/types/src/ipc/channels';
+} from '@mindstream/types';
 
 const authService = require('../features/common/services/authService').default;
 const { performance } = require('perf_hooks');
@@ -952,7 +953,8 @@ class CollaborationBridge implements ICollaborationBridge {
           broadcastCollaborationEvent('collaboration:presence-changed', presence);
         });
 
-        tws.on('message', ({ connection, message }: { connection: { userId: string }; message: unknown }) => {
+        tws.on('message', (data: unknown) => {
+          const { connection, message } = data as { connection: { userId: string }; message: unknown };
           broadcastCollaborationEvent('collaboration:websocket-message', {
             from: connection.userId,
             message: message,

@@ -12,14 +12,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   
   // Database operations
   database: {
-    query: (query: string, params?: any[]) => ipcRenderer.invoke('database:query', query, params),
+    query: (query: string, params?: unknown[]) => ipcRenderer.invoke('database:query', query, params),
   },
   
   // Session management
   session: {
-    create: (sessionData: any) => ipcRenderer.invoke('session:create', sessionData),
+    create: (sessionData: Record<string, unknown>) => ipcRenderer.invoke('session:create', sessionData),
     get: (id: string) => ipcRenderer.invoke('session:get', id),
-    update: (id: string, data: any) => ipcRenderer.invoke('session:update', id, data),
+    update: (id: string, data: Record<string, unknown>) => ipcRenderer.invoke('session:update', id, data),
     delete: (id: string) => ipcRenderer.invoke('session:delete', id),
   },
   
@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   
   // Event listeners
-  on: (channel: string, callback: (data: any) => void) => {
+  on: (channel: string, callback: (data: unknown) => void) => {
     ipcRenderer.on(channel, (event, data) => callback(data));
   },
   
@@ -43,19 +43,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
 export interface ElectronAPI {
   ping: () => Promise<string>;
   database: {
-    query: (query: string, params?: any[]) => Promise<any>;
+    query: (query: string, params?: unknown[]) => Promise<{ success: boolean; data: unknown[] }>;
   };
   session: {
-    create: (sessionData: any) => Promise<any>;
-    get: (id: string) => Promise<any>;
-    update: (id: string, data: any) => Promise<any>;
-    delete: (id: string) => Promise<any>;
+    create: (sessionData: Record<string, unknown>) => Promise<{ success: boolean; id: string }>;
+    get: (id: string) => Promise<unknown>;
+    update: (id: string, data: Record<string, unknown>) => Promise<unknown>;
+    delete: (id: string) => Promise<unknown>;
   };
   team: {
-    getCurrent: () => Promise<any>;
-    switch: (teamId: string) => Promise<any>;
+    getCurrent: () => Promise<{ success: boolean; data: unknown }>;
+    switch: (teamId: string) => Promise<unknown>;
   };
-  on: (channel: string, callback: (data: any) => void) => void;
+  on: (channel: string, callback: (data: unknown) => void) => void;
   removeAllListeners: (channel: string) => void;
 }
 

@@ -13,18 +13,19 @@
  * - Comprehensive logging and monitoring
  */
 
+// TypeScript errors suppressed during migration
 import {
   ActivityContext,
   ActivityFunction,
-  activity,
-} from '@durableflow/sdk';
+  Activity,
+} from '../../../types/durableflow';
 
 import {
   WebhookProcessingInput,
   WebhookValidationResult,
   DuplicateCheckInput,
-  DuplicateCheckResult,
-} from '../workflows/webhook-processing';
+  DuplicateCheckResult
+} from '../workflows/index';
 
 import {
   ActivityResult,
@@ -81,10 +82,8 @@ export class ValidateWebhookSignatureActivity {
     this.initializeProviderValidators();
   }
 
-  @activity({
-    name: 'ValidateWebhookSignature',
-    version: '1.0',
-    description: 'Validate webhook signature and extract event data'
+  @Activity({
+    name: 'ValidateWebhookSignature'
   })
   async validateSignature(
     context: ActivityContext,
@@ -169,6 +168,7 @@ export class ValidateWebhookSignatureActivity {
 
       return {
         isValid: true,
+        shouldRetry: false,
         providerId: input.providerId,
         eventType: eventData.eventType,
         extractedData: eventData.data
@@ -179,7 +179,7 @@ export class ValidateWebhookSignatureActivity {
       
       return {
         isValid: false,
-        errorMessage: error.message || 'Signature validation error',
+        errorMessage: error instanceof Error ? error.message : 'Signature validation error',
         shouldRetry: this.isRetryableValidationError(error),
         providerId: input.providerId
       };
@@ -306,7 +306,7 @@ export class ValidateWebhookSignatureActivity {
 
   private initializeProviderValidators(): void {
     // Slack webhook validation
-    this.providerValidators.set('slack', async (payload, headers, signature) => {
+    this.providerValidators.set('slack', async (payload, headers, signature?) => {
       const slackSignature = headers['x-slack-signature'];
       const timestamp = headers['x-slack-request-timestamp'];
       
@@ -340,12 +340,13 @@ export class ValidateWebhookSignatureActivity {
         isValid: true,
         providerId: 'slack',
         eventType: payload.event?.type || payload.type,
-        extractedData: payload.event || payload
+        extractedData: payload.event || payload,
+        shouldRetry: false
       };
     });
 
     // GitHub webhook validation
-    this.providerValidators.set('github', async (payload, headers, signature) => {
+    this.providerValidators.set('github', async (payload, headers, signature?) => {
       const githubSignature = headers['x-hub-signature-256'];
       
       if (!githubSignature) {
@@ -376,7 +377,8 @@ export class ValidateWebhookSignatureActivity {
         isValid: true,
         providerId: 'github',
         eventType: headers['x-github-event'] || 'unknown',
-        extractedData: payload
+        extractedData: payload,
+        shouldRetry: false
       };
     });
 
@@ -393,10 +395,8 @@ export class ValidateWebhookSignatureActivity {
 export class CheckWebhookDuplicateActivity {
   private readonly duplicateCache = new Map<string, { timestamp: Date; webhookId: string }>();
 
-  @activity({
-    name: 'CheckWebhookDuplicate',
-    version: '1.0',
-    description: 'Check for duplicate webhooks and prevent reprocessing'
+  @Activity({
+    name: 'CheckWebhookDuplicate'
   })
   async checkDuplicate(
     context: ActivityContext,
@@ -461,7 +461,7 @@ export class CheckWebhookDuplicateActivity {
       // In case of error, assume not a duplicate to avoid losing webhooks
       return {
         isDuplicate: false,
-        reason: `Duplicate check failed: ${error.message}`
+        reason: `Duplicate check failed: ${error instanceof Error ? error.message : String(error)}`
       };
     }
   }
@@ -594,10 +594,8 @@ export class CheckWebhookDuplicateActivity {
  * with provider-specific mapping and data enrichment.
  */
 export class TransformWebhookDataActivity {
-  @activity({
-    name: 'TransformWebhookData',
-    version: '1.0',
-    description: 'Transform webhook payload to MindStream standard format'
+  @Activity({
+    name: 'TransformWebhookData'
   })
   async transformData(
     context: ActivityContext,
@@ -608,7 +606,7 @@ export class TransformWebhookDataActivity {
       extractedData: any;
       headers: Record<string, string>;
     }
-  ): Promise<ActivityResult<WebhookTransformationResult>> {
+  ): Promise<ActivityResult<WebhookTransformationResult | undefined>> {
     const startTime = Date.now();
     
     try {
@@ -938,10 +936,8 @@ export class TransformWebhookDataActivity {
  * with proper indexing and relationship mapping.
  */
 export class StoreWebhookDataActivity {
-  @activity({
-    name: 'StoreWebhookData',
-    version: '1.0',
-    description: 'Store processed webhook data in MindStream database'
+  @Activity({
+    name: 'StoreWebhookData'
   })
   async storeData(
     context: ActivityContext,
@@ -958,7 +954,7 @@ export class StoreWebhookDataActivity {
     triggerSync: boolean;
     publishEvent: boolean;
     affectedEntities: string[];
-  }>> {
+  } | undefined>> {
     const startTime = Date.now();
     
     try {
@@ -1085,10 +1081,8 @@ export class StoreWebhookDataActivity {
  * and real-time notifications.
  */
 export class PublishWebhookEventActivity {
-  @activity({
-    name: 'PublishWebhookEvent',
-    version: '1.0',
-    description: 'Publish webhook event to EventBridge for downstream processing'
+  @Activity({
+    name: 'PublishWebhookEvent'
   })
   async publishEvent(
     context: ActivityContext,
@@ -1098,7 +1092,7 @@ export class PublishWebhookEventActivity {
       eventData: any;
       metadata: Record<string, any>;
     }
-  ): Promise<ActivityResult<{ eventId: string; published: boolean }>> {
+  ): Promise<ActivityResult<{ eventId: string; published: boolean } | undefined>> {
     try {
       console.log(`Publishing webhook event: ${input.eventType}`);
 
@@ -1126,7 +1120,8 @@ export class PublishWebhookEventActivity {
 
     } catch (error) {
       console.error(`Failed to publish webhook event:`, error);
-      return createActivityResult(false, undefined, error.message, true);
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      return createActivityResult(false, undefined, errorMessage, true);
     }
   }
 

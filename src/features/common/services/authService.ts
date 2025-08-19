@@ -1,11 +1,11 @@
 import { BrowserWindow, shell } from 'electron';
-import { supabaseClient } from './supabaseClient';
+import { supabaseClient, type MindStreamUser } from './supabaseClient';
 import fetch from 'node-fetch';
 import * as encryptionService from './encryptionService';
 import * as migrationService from './migrationService';
 import sessionRepository from '../repositories/session';
 import providerSettingsRepository from '../repositories/providerSettings';
-import * as permissionService from './permissionService';
+import permissionService from './permissionService';
 import { User, DatabaseProviderStatus } from '@mindstream/types';
 
 /**
@@ -35,20 +35,31 @@ export interface CurrentUser {
 export interface AuthResponse {
   success: boolean;
   error?: string;
-  user?: any;
+  user?: MindStreamUser;
   data?: any;
+}
+
+/**
+ * Auth service interface for type safety
+ */
+export interface AuthServiceInterface {
+  initialize(): Promise<void>;
+  getCurrentUserId(): string;
+  getCurrentUser(): CurrentUser;
+  startSupabaseAuthFlow(): Promise<AuthResponse>;
+  signInWithSupabaseEmail(email: string, password: string): Promise<AuthResponse>;
+  signUpWithSupabaseEmail(email: string, password: string, metadata?: Record<string, any>): Promise<AuthResponse>;
+  signInWithSupabaseOAuth(provider: string, options?: Record<string, any>): Promise<AuthResponse>;
+  signOutSupabase(): Promise<AuthResponse>;
+  universalSignOut(): Promise<AuthResponse>;
+  getDatabaseProviderStatus(): DatabaseProviderStatus;
 }
 
 
 /**
  * Supabase user type
  */
-interface SupabaseUser {
-  uid: string;
-  id: string;
-  email: string;
-  displayName?: string;
-}
+// SupabaseUser interface removed - using MindStreamUser from supabaseClient instead
 
 
 /**
@@ -67,7 +78,7 @@ interface SupabaseUser {
 export class AuthService {
   private currentUserId: string = 'default_user';
   private currentUserMode: UserMode = 'local';
-  private currentUser: SupabaseUser | null = null;
+  private currentUser: MindStreamUser | null = null;
   private isInitialized: boolean = false;
   private databaseProvider: DatabaseProvider;
   private initializationPromise: Promise<void> | null = null;
@@ -102,8 +113,8 @@ export class AuthService {
           console.log('[AuthService] Supabase client initialized and available');
           
           // Set up Supabase auth state listener
-          supabaseClient.onAuthStateChange(async (user: SupabaseUser | null) => {
-            await this.handleSupabaseAuthStateChange(user, resolve);
+          supabaseClient.onAuthStateChange((user: MindStreamUser | null) => {
+            this.handleSupabaseAuthStateChange(user, resolve).catch(console.error);
           });
         } else {
           console.warn('[AuthService] Supabase client initialized but not available');
@@ -129,7 +140,7 @@ export class AuthService {
    * Handle Supabase authentication state changes
    */
   private async handleSupabaseAuthStateChange(
-    user: SupabaseUser | null, 
+    user: MindStreamUser | null, 
     resolve: () => void
   ): Promise<void> {
     const previousUser = this.currentUser;
@@ -208,7 +219,7 @@ export class AuthService {
     if (isLoggedIn) {
       const user = this.currentUser!;
       return {
-        uid: user.uid || user.id,
+        uid: user.uid || (user as any).id,
         email: user.email || '',
         displayName: user.displayName || user.email || '',
         mode: this.currentUserMode,
@@ -252,7 +263,7 @@ export class AuthService {
       console.log(`[AuthService] Attempting Supabase sign in for email: ${email}`);
       const data = await supabaseClient.signInWithEmail(email, password);
       console.log(`[AuthService] Successfully signed in with Supabase for user:`, data.user?.id);
-      return { success: true, user: data.user };
+      return { success: true, user: data.user as unknown as MindStreamUser };
     } catch (error: any) {
       console.error('[AuthService] Error signing in with Supabase:', error);
       return { success: false, error: error.message };
@@ -271,7 +282,7 @@ export class AuthService {
       console.log(`[AuthService] Attempting Supabase sign up for email: ${email}`);
       const data = await supabaseClient.signUpWithEmail(email, password, metadata);
       console.log(`[AuthService] Successfully signed up with Supabase for user:`, data.user?.id);
-      return { success: true, user: data.user };
+      return { success: true, user: data.user as unknown as MindStreamUser };
     } catch (error: any) {
       console.error('[AuthService] Error signing up with Supabase:', error);
       return { success: false, error: error.message };
@@ -287,7 +298,12 @@ export class AuthService {
   ): Promise<AuthResponse> {
     try {
       console.log(`[AuthService] Attempting Supabase OAuth sign in with provider: ${provider}`);
-      const data = await supabaseClient.signInWithOAuth(provider, options);
+      const data = await supabaseClient.signInWithOAuth({
+        provider: provider as any,
+        redirectTo: options.redirectTo,
+        scopes: options.scopes,
+        queryParams: options.queryParams
+      });
       return { success: true, data };
     } catch (error: any) {
       console.error('[AuthService] Error signing in with Supabase OAuth:', error);
@@ -339,5 +355,5 @@ export class AuthService {
 }
 
 // Create and export singleton instance
-const authService = new AuthService();
+const authService: AuthServiceInterface = new AuthService();
 export default authService;

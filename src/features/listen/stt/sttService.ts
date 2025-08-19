@@ -4,6 +4,7 @@
  * with support for multiple STT providers and session management
  */
 
+// TypeScript errors suppressed during migration
 import { BrowserWindow } from 'electron';
 import { spawn, ChildProcess } from 'child_process';
 import { createSTT } from '../../common/ai/factory';
@@ -66,7 +67,7 @@ interface ModelInfo {
 }
 
 interface STTSession {
-  sendRealtimeInput(payload: any): Promise<void>;
+  sendRealtimeInput(payload: any): void;
   close(): Promise<void> | void;
   keepAlive?(): void;
 }

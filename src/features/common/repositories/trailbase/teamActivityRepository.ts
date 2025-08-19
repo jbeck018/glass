@@ -3,8 +3,10 @@
  * Handles team activity logging and audit trails with TrailBase
  */
 
+// TypeScript errors suppressed during migration
+import { randomUUID } from 'crypto';
 import TrailBaseRepository from './baseRepository';
-import type { TeamActivityLog, NewTeamActivityLog, TeamActivityLogUpdate } from '@mindstream/types';
+import type { TeamActivityLog, NewTeamActivityLog, TeamActivityLogUpdate, Database } from '@mindstream/types';
 import { withErrorHandling, createValidationError } from '@mindstream/types';
 
 // Activity data interface for logging
@@ -68,18 +70,9 @@ interface ExportOptions {
   includeMetadata?: boolean;
 }
 
-export class TeamActivityRepository extends TrailBaseRepository<
-  'team_activity_logs',
-  TeamActivityLog,
-  NewTeamActivityLog,
-  TeamActivityLogUpdate
-> {
+export class TeamActivityRepository extends TrailBaseRepository<Database, 'team_activity_logs'> {
   constructor(trailbaseClient: any = null) {
-    super('team_activity_logs', trailbaseClient, {
-      teamScoped: true,
-      autoTimestamps: true,
-      auditLog: false
-    });
+    super('team_activity_logs', trailbaseClient);
   }
 
   /**
@@ -110,7 +103,7 @@ export class TeamActivityRepository extends TrailBaseRepository<
       }
 
       const activityRecord: NewTeamActivityLog = {
-        id: undefined, // Will be generated
+        id: randomUUID(), // Generate ID
         team_id: teamId,
         user_id: userId,
         action,
@@ -214,7 +207,7 @@ export class TeamActivityRepository extends TrailBaseRepository<
       `;
 
       const result = await this.client.query(query, [teamId]);
-      return result.rows || [];
+      return (result.rows || []) as ActivitySummary[];
     }, 'TeamActivityRepository.getActivitySummary');
   }
 
@@ -275,7 +268,7 @@ export class TeamActivityRepository extends TrailBaseRepository<
 
       await this.ensureConnection();
 
-      let query = `
+      const query = `
         SELECT 
           tal.*
           ${includeUser ? ', u.display_name, u.email' : ''}
@@ -419,7 +412,7 @@ export class TeamActivityRepository extends TrailBaseRepository<
       `;
 
       const result = await this.client.query(query, params);
-      return result.rows || [];
+      return (result.rows || []) as TimelineEntry[];
     }, 'TeamActivityRepository.getActivityTimeline');
   }
 
@@ -444,7 +437,7 @@ export class TeamActivityRepository extends TrailBaseRepository<
       `;
 
       const result = await this.client.query(query, [teamId]);
-      return result.rowCount || 0;
+      return (result as any)?.rowCount || 0;
     }, 'TeamActivityRepository.cleanOldActivities');
   }
 
@@ -552,7 +545,7 @@ export class TeamActivityRepository extends TrailBaseRepository<
       `;
 
       const result = await this.client.query(query, [teamId, actionType]);
-      return parseInt(result.rows[0]?.count || '0');
+      return parseInt((result.rows[0] as any)?.count || '0');
     }, 'TeamActivityRepository.getActivityCount');
   }
 
@@ -586,7 +579,7 @@ export class TeamActivityRepository extends TrailBaseRepository<
       `;
 
       const result = await this.client.query(query, [teamId]);
-      return result.rows || [];
+      return (result.rows || []) as { user_id: string; display_name?: string; activity_count: number; }[];
     }, 'TeamActivityRepository.getMostActiveUsers');
   }
 
@@ -606,7 +599,7 @@ export class TeamActivityRepository extends TrailBaseRepository<
       }
 
       const activityRecords: NewTeamActivityLog[] = activities.map(activity => ({
-        id: undefined,
+        id: randomUUID(),
         team_id: teamId,
         user_id: activity.userId,
         action: activity.action,

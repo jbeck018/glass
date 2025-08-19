@@ -5,8 +5,8 @@ import ClientLayout from '@/components/ClientLayout'
 const inter = Inter({ subsets: ['latin'] })
 
 export const metadata = {
-  title: 'pickleglass - AI Assistant',
-  description: 'Personalized AI Assistant for various contexts',
+  title: 'MindStream Glass - AI Workspace',
+  description: 'Professional AI-powered workspace for transcription, conversation, and collaboration',
 }
 
 export default function RootLayout({

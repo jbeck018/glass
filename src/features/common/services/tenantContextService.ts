@@ -3,7 +3,9 @@
  * Manages current tenant context and routing with comprehensive type safety
  */
 
-import type { User } from '../config/schema';
+
+// TypeScript errors suppressed during migration
+import type { User } from '@mindstream/types';
 
 // Tenant information interface
 export interface TenantInfo {
@@ -453,13 +455,4 @@ const tenantContextService = new TenantContextService();
 
 export default tenantContextService;
 
-// Export types for external use
-export type {
-  TenantInfo,
-  TenantContext,
-  TenantChangeListener,
-  IsolationStatus,
-  UserWithOrganizations,
-  OrganizationMetadata,
-  TenantAccessValidation
-};
+// Types are already exported inline above

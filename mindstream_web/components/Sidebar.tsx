@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { useState, createElement, useEffect, useMemo, useCallback, memo } from 'react';
-import { Search, Activity, HelpCircle, Download, ChevronDown, User, Shield, Database, CreditCard, LogOut, LucideIcon } from 'lucide-react';
+import { Search, Activity, HelpCircle, Download, ChevronDown, User, Shield, Database, CreditCard, LogOut, LucideIcon, Home, BarChart3, Users, Zap, Bell, FolderOpen } from 'lucide-react';
 import { logout, UserProfile, checkApiKeyStatus } from '@/utils/api';
 import { useAuth } from '@/utils/auth';
 
@@ -173,11 +173,53 @@ const SidebarComponent = ({ isCollapsed, onToggle, onSearchClick }: SidebarProps
     const navigation = useMemo<NavigationItem[]>(
         () => [
             {
+                name: 'Dashboard',
+                href: '/',
+                icon: Home,
+                isLucide: true,
+                ariaLabel: 'View dashboard',
+            },
+            {
                 name: 'Search',
                 action: onSearchClick,
                 icon: '/search.svg',
                 isLucide: false,
                 ariaLabel: 'Open search',
+            },
+            {
+                name: 'Sessions',
+                href: '/sessions',
+                icon: FolderOpen,
+                isLucide: true,
+                ariaLabel: 'Manage sessions',
+            },
+            {
+                name: 'Analytics',
+                href: '/analytics',
+                icon: BarChart3,
+                isLucide: true,
+                ariaLabel: 'View analytics',
+            },
+            {
+                name: 'Team',
+                href: '/team',
+                icon: Users,
+                isLucide: true,
+                ariaLabel: 'Team collaboration',
+            },
+            {
+                name: 'Integrations',
+                href: '/integrations',
+                icon: Zap,
+                isLucide: true,
+                ariaLabel: 'API integrations',
+            },
+            {
+                name: 'Notifications',
+                href: '/notifications',
+                icon: Bell,
+                isLucide: true,
+                ariaLabel: 'View notifications',
             },
             {
                 name: 'My Activity',

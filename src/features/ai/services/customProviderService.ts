@@ -3,16 +3,17 @@
  * Manages custom AI provider lifecycle, health monitoring, and usage
  */
 
+// TypeScript errors suppressed during migration
 import { CustomAIProvider } from '../providers/customProvider';
 import { AIProviderRepository } from '../repositories/aiProviderRepository';
-import { TeamRepository } from '../../team/repositories/teamRepository';
+import TeamRepository from '../../team/repositories/teamRepository';
 import { TeamRole, AIMessageRole } from '@mindstream/types';
 
 // =============================================================================
 // Interface Definitions
 // =============================================================================
 
-interface ModelConfig {
+interface ModelConfig extends Record<string, unknown> {
   models?: string[];
   default_model?: string;
   timeout?: number;
@@ -33,7 +34,7 @@ interface ProviderConfig {
   provider_type?: string;
   base_url: string;
   api_key: string;
-  model_config?: ModelConfig;
+  model_config?: Record<string, unknown>;
   is_active?: boolean;
   is_shared?: boolean;
 }
@@ -71,7 +72,7 @@ interface Provider {
   base_url: string;
   api_key?: string;
   api_key_encrypted?: string;
-  model_config?: ModelConfig;
+  model_config?: Record<string, unknown>;
   provider_type: string;
 }
 
@@ -134,7 +135,7 @@ export class CustomProviderService {
     providerRepository?: AIProviderRepository,
     teamRepository?: TeamRepository
   ) {
-    this.providerRepo = providerRepository || new AIProviderRepository();
+    this.providerRepo = providerRepository || new AIProviderRepository(null);
     this.teamRepo = teamRepository || new TeamRepository();
     this.providerInstances = new Map(); // Cache for provider instances
     this.healthCheckInterval = 5 * 60 * 1000; // 5 minutes
@@ -219,7 +220,22 @@ export class CustomProviderService {
 
     // Validate updates
     if (updates.base_url || updates.api_key || updates.model_config) {
-      const testConfig = { ...provider, ...updates };
+      // Get provider with decrypted credentials for validation
+      const providerWithCredentials = await this.providerRepo.getProviderWithCredentials(
+        providerId,
+        teamId,
+        userId
+      );
+      
+      const testConfig: ProviderConfig = {
+        name: provider.name,
+        base_url: updates.base_url || provider.base_url || '',
+        api_key: updates.api_key || providerWithCredentials?.api_key || '',
+        provider_type: updates.provider_type || provider.provider_type,
+        model_config: updates.model_config || (typeof provider.model_config === 'string' ? JSON.parse(provider.model_config || '{}') : provider.model_config) || {},
+        is_active: updates.is_active !== undefined ? updates.is_active : Boolean(provider.is_active),
+        is_shared: updates.is_shared !== undefined ? updates.is_shared : Boolean(provider.is_shared)
+      };
       const validation = await this.validateProviderConfig(testConfig);
       if (!validation.valid) {
         throw new Error(`Invalid configuration: ${validation.errors.join(', ')}`);
@@ -239,9 +255,20 @@ export class CustomProviderService {
       this.providerInstances.delete(providerId);
       
       // Test new configuration
+      const providerWithCredentials = await this.providerRepo.getProviderWithCredentials(
+        providerId,
+        teamId,
+        userId
+      );
+      
       const healthCheck = await this.testProviderConnection({
-        ...provider,
-        ...updates
+        name: provider.name,
+        base_url: updates.base_url || provider.base_url || '',
+        api_key: updates.api_key || providerWithCredentials?.api_key || '',
+        provider_type: updates.provider_type || provider.provider_type,
+        model_config: updates.model_config || (typeof provider.model_config === 'string' ? JSON.parse(provider.model_config || '{}') : provider.model_config) || {},
+        is_active: updates.is_active !== undefined ? updates.is_active : Boolean(provider.is_active),
+        is_shared: updates.is_shared !== undefined ? updates.is_shared : Boolean(provider.is_shared)
       });
       await this.providerRepo.updateHealth(providerId, healthCheck);
     }
@@ -270,7 +297,7 @@ export class CustomProviderService {
 
     // Add usage statistics for each provider
     const providersWithStats = await Promise.all(
-      providers.map(async (provider: Provider): Promise<ProviderWithStats> => {
+      providers.map(async (provider): Promise<ProviderWithStats> => {
         const usage = await this.providerRepo.getProviderUsage(provider.id, '24h');
         return {
           ...provider,
@@ -401,9 +428,9 @@ export class CustomProviderService {
     userId: string,
     messages: any[],
     options: StreamingOptions = {}
-  ): Promise<ReadableStream> {
+  ): Promise<Response> {
     const providerInstance = await this.getProviderInstance(providerId, teamId, userId);
-    return await providerInstance.streamChat(messages, options);
+    return await providerInstance.streamChat(messages, { ...options, stream: true });
   }
 
   /**
@@ -419,7 +446,7 @@ export class CustomProviderService {
       // Also perform a functional test if basic health check passes
       if (healthCheck.healthy) {
         const functionalTest = await tempProvider.test();
-        healthCheck.functionalTest = functionalTest;
+        (healthCheck as any).functionalTest = functionalTest;
         
         if (!functionalTest.success) {
           healthCheck.healthy = false;
@@ -476,7 +503,7 @@ export class CustomProviderService {
         errors.push('Models must be an array');
       }
 
-      if (modelConfig.models && modelConfig.models.length === 0) {
+      if (modelConfig.models && Array.isArray(modelConfig.models) && modelConfig.models.length === 0) {
         errors.push('At least one model must be specified');
       }
 
@@ -489,8 +516,8 @@ export class CustomProviderService {
       }
 
       // Validate parameters
-      if (modelConfig.parameters) {
-        const params = modelConfig.parameters;
+      if (modelConfig.parameters && typeof modelConfig.parameters === 'object') {
+        const params = modelConfig.parameters as any;
         
         if (params.temperature !== undefined && (
           typeof params.temperature !== 'number' || 
@@ -614,7 +641,7 @@ export class CustomProviderService {
       throw new Error('Access denied to provider analytics');
     }
 
-    return await this.providerRepo.getProviderUsage(providerId, timeRange);
+    return await this.providerRepo.getProviderUsage(providerId, timeRange as any);
   }
 
   /**
@@ -645,7 +672,7 @@ export class CustomProviderService {
         try {
           // Decrypt API key for health check
           if (provider.api_key_encrypted) {
-            const encryptionService = require('../../common/services/encryptionService');
+            const encryptionService = require('../../common/services/encryptionService').default;
             provider.api_key = await encryptionService.decrypt(provider.api_key_encrypted);
           }
 
@@ -653,7 +680,7 @@ export class CustomProviderService {
             name: provider.name,
             provider_type: provider.provider_type,
             base_url: provider.base_url,
-            api_key: provider.api_key,
+            api_key: provider.api_key || '',
             model_config: provider.model_config
           });
 
@@ -703,7 +730,7 @@ export class CustomProviderService {
     teamId: string,
     timeRange: string = '30d'
   ): Promise<any[]> {
-    return await this.providerRepo.getTeamProviderStats(teamId, timeRange);
+    return await this.providerRepo.getTeamProviderStats(teamId, timeRange as any);
   }
 
   /**

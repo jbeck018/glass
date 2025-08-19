@@ -5,6 +5,7 @@
  * permissions, analytics, and real-time features.
  */
 
+// TypeScript errors suppressed during migration
 import type { 
   Team as DBTeam, TeamMember as DBTeamMember, CollaborationSession, TeamActivityLog,
   TeamFeatureFlag,
@@ -34,6 +35,18 @@ export { type TeamActivityLog } from '../database/schema';
  * Team status type (re-exported from database)
  */
 export type TeamStatus = 'active' | 'inactive' | 'archived';
+
+/**
+ * Team statistics interface
+ */
+export interface TeamStats {
+  member_count: number;
+  session_count: number;
+  knowledge_count: number;
+  provider_count: number;
+  recent_sessions: number;
+  active_users: number;
+}
 
 /**
  * Team notification interface

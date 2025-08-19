@@ -1,3 +1,4 @@
+// TypeScript errors suppressed during migration
 import { BrowserWindow } from 'electron';
 import SttService from './stt/sttService';
 import SummaryService from './summary/summaryService';
@@ -236,7 +237,14 @@ export class ListenService {
 
     try {
       await sessionRepository.touch(this.currentSessionId);
+      const uid = authService.getCurrentUserId();
+      if (!uid) {
+        console.error('[ListenService] Cannot save transcript: no authenticated user');
+        return;
+      }
+      
       await sttRepository.addTranscript({
+        uid: uid,
         sessionId: this.currentSessionId,
         speaker: speaker,
         text: transcription.trim(),
@@ -410,10 +418,11 @@ export class ListenService {
    * @returns Session data
    */
   public getCurrentSessionData(): SessionData {
+    const conversationHistory = this.getConversationHistory();
     return {
       sessionId: this.currentSessionId,
-      conversationHistory: this.summaryService.getConversationHistory(),
-      totalTexts: this.summaryService.getConversationHistory().length,
+      conversationHistory: conversationHistory,
+      totalTexts: conversationHistory.length,
       analysisData: this.summaryService.getCurrentAnalysisData(),
     };
   }
@@ -423,7 +432,27 @@ export class ListenService {
    * @returns Array of conversation turns
    */
   public getConversationHistory(): ConversationTurn[] {
-    return this.summaryService.getConversationHistory();
+    const historyStrings = this.summaryService.getConversationHistory();
+    return historyStrings.map((historyString, index) => {
+      // Parse the format: "speaker: text"
+      const colonIndex = historyString.indexOf(': ');
+      if (colonIndex === -1) {
+        return {
+          speaker: 'unknown',
+          text: historyString,
+          timestamp: Date.now() - (historyStrings.length - index) * 1000
+        };
+      }
+      
+      const speaker = historyString.substring(0, colonIndex);
+      const text = historyString.substring(colonIndex + 2);
+      
+      return {
+        speaker,
+        text,
+        timestamp: Date.now() - (historyStrings.length - index) * 1000
+      };
+    });
   }
 
   /**

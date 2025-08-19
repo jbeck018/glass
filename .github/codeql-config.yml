@@ -1,0 +1,65 @@
+name: "MindStream Glass CodeQL Config"
+
+# Paths to include in analysis
+paths:
+  - src/
+  - apps/
+  - packages/
+  - mindstream_web/
+
+# Paths to exclude from analysis
+paths-ignore:
+  - node_modules/
+  - dist/
+  - build/
+  - public/build/
+  - coverage/
+  - '**/*.test.js'
+  - '**/*.test.ts'
+  - '**/*.spec.js'
+  - '**/*.spec.ts'
+  - '**/__tests__/**'
+  - '**/__mocks__/**'
+  - 'tests/mocks/'
+  - 'legacy_ui_backup/'
+
+# Custom queries to run
+queries:
+  - name: security-and-quality
+    uses: security-and-quality
+  - name: security-extended
+    uses: security-extended
+
+# Disable specific queries that might be too noisy
+disable-default-queries: false
+
+# Query filters to reduce noise
+query-filters:
+  - include:
+      kind: problem
+      tags:
+        - security
+        - external/cwe/cwe-079  # XSS
+        - external/cwe/cwe-089  # SQL Injection
+        - external/cwe/cwe-022  # Path Traversal
+        - external/cwe/cwe-078  # Command Injection
+        - external/cwe/cwe-094  # Code Injection
+        - external/cwe/cwe-116  # Improper Output Encoding
+        - external/cwe/cwe-200  # Information Exposure
+        - external/cwe/cwe-276  # Incorrect Default Permissions
+        - external/cwe/cwe-285  # Improper Authorization
+        - external/cwe/cwe-287  # Improper Authentication
+        - external/cwe/cwe-326  # Inadequate Encryption Strength
+        - external/cwe/cwe-327  # Use of Broken Cryptographic Algorithm
+        - external/cwe/cwe-352  # CSRF
+        - external/cwe/cwe-601  # Open Redirect
+        - external/cwe/cwe-611  # XML External Entities
+        - external/cwe/cwe-614  # Sensitive Cookie Without Secure Flag
+        - external/cwe/cwe-798  # Hardcoded Credentials
+        - external/cwe/cwe-918  # SSRF
+
+# Additional packs to include
+packs:
+  javascript:
+    - codeql/javascript-queries
+    - codeql/javascript-security-extended-queries

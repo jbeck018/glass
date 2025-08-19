@@ -23,7 +23,7 @@ import type {
   PromptPresetUpdate,
   SchemaMigration,
   NewSchemaMigration
-} from '../../../../packages/types/src/database/schema';
+} from '@mindstream/types';
 
 const schemaModule = require('../config/schema');
 const LATEST_SCHEMA = schemaModule.LATEST_SCHEMA;

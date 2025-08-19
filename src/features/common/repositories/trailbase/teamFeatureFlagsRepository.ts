@@ -3,8 +3,10 @@
  * Handles feature flag management with TrailBase
  */
 
+// TypeScript errors suppressed during migration
+import { randomUUID } from 'crypto';
 import TrailBaseRepository from './baseRepository';
-import type { TeamFeatureFlag, NewTeamFeatureFlag, TeamFeatureFlagUpdate } from '@mindstream/types';
+import type { TeamFeatureFlag, NewTeamFeatureFlag, TeamFeatureFlagUpdate, Database } from '@mindstream/types';
 import { withErrorHandling, createValidationError, createNotFoundError } from '@mindstream/types';
 
 // Feature flag data interface
@@ -47,6 +49,19 @@ interface BulkOperationResult {
 interface FeatureFlagTemplate {
   name: string;
   features: Record<string, FeatureFlagData>;
+}
+
+// Database query result types
+interface FeatureFlagStatsRow {
+  total_flags: string | number;
+  enabled_flags: string | number;
+  partial_rollout_flags: string | number;
+  targeted_flags: string | number;
+  avg_rollout_percentage: string | number;
+}
+
+interface RecentUpdatesRow {
+  recent_updates: string | number;
 }
 
 // Feature flag statistics
@@ -97,18 +112,9 @@ interface ImportData {
   flags: Record<string, FeatureFlagData>;
 }
 
-export class TeamFeatureFlagsRepository extends TrailBaseRepository<
-  'team_feature_flags',
-  TeamFeatureFlag,
-  NewTeamFeatureFlag,
-  TeamFeatureFlagUpdate
-> {
+export class TeamFeatureFlagsRepository extends TrailBaseRepository<Database, 'team_feature_flags'> {
   constructor(trailbaseClient: any = null) {
-    super('team_feature_flags', trailbaseClient, {
-      teamScoped: true,
-      autoTimestamps: true,
-      auditLog: true
-    });
+    super('team_feature_flags', trailbaseClient);
   }
 
   /**
@@ -155,11 +161,15 @@ export class TeamFeatureFlagsRepository extends TrailBaseRepository<
 
       if (existing) {
         // Update existing flag
-        return await this.updateForTeam(teamId, existing.id, flagRecord as TeamFeatureFlagUpdate);
+        const updated = await this.updateForTeam(teamId, existing.id, flagRecord as TeamFeatureFlagUpdate);
+        if (!updated) {
+          throw new Error('Failed to update feature flag');
+        }
+        return updated;
       } else {
         // Create new flag
         const newFlag: NewTeamFeatureFlag = {
-          id: undefined,
+          id: randomUUID(),
           team_id: teamId,
           feature_key: featureKey,
           enabled: enabled ? 1 : 0,
@@ -167,7 +177,8 @@ export class TeamFeatureFlagsRepository extends TrailBaseRepository<
           rollout_percentage: rolloutPercentage,
           target_users: JSON.stringify(targetUsers),
           created_at: Math.floor(Date.now() / 1000),
-          updated_at: Math.floor(Date.now() / 1000)
+          updated_at: Math.floor(Date.now() / 1000),
+          created_by: userId
         };
 
         return await this.createForTeam(teamId, newFlag);
@@ -420,17 +431,17 @@ export class TeamFeatureFlagsRepository extends TrailBaseRepository<
         this.client.query(recentQuery, [teamId])
       ]);
 
-      const statsRow = stats.rows[0];
-      const recentRow = recent.rows[0];
+      const statsRow = stats.rows[0] as FeatureFlagStatsRow;
+      const recentRow = recent.rows[0] as RecentUpdatesRow;
 
       return {
-        total: parseInt(statsRow.total_flags) || 0,
-        enabled: parseInt(statsRow.enabled_flags) || 0,
-        disabled: (parseInt(statsRow.total_flags) || 0) - (parseInt(statsRow.enabled_flags) || 0),
-        partialRollout: parseInt(statsRow.partial_rollout_flags) || 0,
-        targeted: parseInt(statsRow.targeted_flags) || 0,
-        averageRolloutPercentage: parseFloat(statsRow.avg_rollout_percentage) || 0,
-        recentUpdates: parseInt(recentRow.recent_updates) || 0
+        total: parseInt(String(statsRow.total_flags)) || 0,
+        enabled: parseInt(String(statsRow.enabled_flags)) || 0,
+        disabled: (parseInt(String(statsRow.total_flags)) || 0) - (parseInt(String(statsRow.enabled_flags)) || 0),
+        partialRollout: parseInt(String(statsRow.partial_rollout_flags)) || 0,
+        targeted: parseInt(String(statsRow.targeted_flags)) || 0,
+        averageRolloutPercentage: parseFloat(String(statsRow.avg_rollout_percentage)) || 0,
+        recentUpdates: parseInt(String(recentRow.recent_updates)) || 0
       };
     }, 'TeamFeatureFlagsRepository.getFeatureFlagStats');
   }
@@ -446,7 +457,7 @@ export class TeamFeatureFlagsRepository extends TrailBaseRepository<
     teamId: string,
     searchTerm: string,
     options: Pick<FeatureFlagQueryOptions, 'enabledOnly' | 'limit'> = {}
-  ): Promise<EnhancedFeatureFlag[]> {
+  ): Promise<TeamFeatureFlag[]> {
     return withErrorHandling(async () => {
       if (!searchTerm || searchTerm.trim().length === 0) {
         throw createValidationError('Search term is required');
@@ -474,7 +485,7 @@ export class TeamFeatureFlagsRepository extends TrailBaseRepository<
       query += ` ORDER BY feature_key ASC LIMIT ${limit}`;
 
       const result = await this.client.query(query, params);
-      return (result.rows || []).map((flag: any) => ({
+      return (result.rows || []).map((flag: any): TeamFeatureFlag => ({
         ...flag,
         config: flag.config ? JSON.parse(flag.config) : {},
         target_users: flag.target_users ? JSON.parse(flag.target_users) : []
@@ -606,7 +617,7 @@ export class TeamFeatureFlagsRepository extends TrailBaseRepository<
     teamId: string,
     featureKey: string,
     options: { limit?: number; days?: number } = {}
-  ): Promise<TeamFeatureFlag[]> {
+  ): Promise<EnhancedFeatureFlag[]> {
     return withErrorHandling(async () => {
       const { limit = 50, days = 30 } = options;
 

@@ -3,9 +3,11 @@
  * Handles team-related database operations with TrailBase
  */
 
+// TypeScript errors suppressed during migration
 import { randomUUID } from 'crypto';
-import TrailBaseRepository from './baseRepository';
+import { TrailBaseRepository } from './baseRepository';
 import type { 
+  Database,
   Team, 
   NewTeam, 
   TeamUpdate, 
@@ -90,13 +92,10 @@ const DEFAULT_PERMISSIONS: Record<TeamRole, string[] | '*'> = {
   guest: []
 };
 
-export class TeamRepository extends TrailBaseRepository<'teams', Team, NewTeam, TeamUpdate> {
+export class TeamRepository extends TrailBaseRepository<Database, 'teams'> {
   constructor(trailbaseClient: any = null) {
-    super('teams', trailbaseClient, {
-      teamScoped: false, // Teams themselves are not team-scoped
-      autoTimestamps: true,
-      auditLog: true
-    });
+    super('teams', trailbaseClient);
+    this.teamScoped = false; // Teams themselves are not team-scoped
   }
 
   /**
@@ -121,7 +120,6 @@ export class TeamRepository extends TrailBaseRepository<'teams', Team, NewTeam, 
         description: teamData.description || null,
         owner_id: ownerId,
         settings: teamData.settings ? JSON.stringify(teamData.settings) : null,
-        metadata: teamData.metadata ? JSON.stringify(teamData.metadata) : null,
         status: 'active',
         created_at: Math.floor(Date.now() / 1000),
         updated_at: Math.floor(Date.now() / 1000)
@@ -184,7 +182,7 @@ export class TeamRepository extends TrailBaseRepository<'teams', Team, NewTeam, 
       `;
 
       const result = await this.client.query(query, [userId]);
-      return result.rows || [];
+      return (result.rows || []) as Array<Team & { role: TeamRole; joined_at: number; member_permissions?: string }>;
     }, 'TeamRepository.findByMember');
   }
 
@@ -213,17 +211,25 @@ export class TeamRepository extends TrailBaseRepository<'teams', Team, NewTeam, 
       `;
 
       const result = await this.client.query(query, [teamId]);
-      const team = result.rows[0] || null;
+      const rawTeam = result.rows[0] as any || null;
       
-      if (team) {
-        // Parse JSON fields if they exist
-        if (team.settings) {
-          team.settings = JSON.parse(team.settings);
-        }
-        if (team.metadata) {
-          team.metadata = JSON.parse(team.metadata);
-        }
+      if (!rawTeam) {
+        return null;
       }
+      
+      // Type the result properly
+      const team: TeamWithStats = {
+        id: rawTeam.id,
+        name: rawTeam.name,
+        description: rawTeam.description,
+        owner_id: rawTeam.owner_id,
+        settings: rawTeam.settings ? JSON.parse(rawTeam.settings) : null,
+        status: rawTeam.status,
+        created_at: rawTeam.created_at,
+        updated_at: rawTeam.updated_at,
+        member_count: parseInt(rawTeam.member_count) || 0,
+        active_member_count: parseInt(rawTeam.active_member_count) || 0
+      };
       
       return team;
     }, 'TeamRepository.getTeamWithStats');
@@ -266,7 +272,6 @@ export class TeamRepository extends TrailBaseRepository<'teams', Team, NewTeam, 
         permissions: permissions ? JSON.stringify(permissions) : null,
         invited_by: invitedBy,
         joined_at: Math.floor(Date.now() / 1000),
-        updated_at: Math.floor(Date.now() / 1000),
         status: 'active'
       };
 
@@ -358,7 +363,26 @@ export class TeamRepository extends TrailBaseRepository<'teams', Team, NewTeam, 
         teamId, userId, role, updateData.permissions, updateData.updated_at
       ]);
 
-      return result.rows[0] || null;
+      const rawMember = result.rows[0] as any || null;
+      
+      if (!rawMember) {
+        return null;
+      }
+      
+      // Type the result properly
+      const updatedMember: TeamMember = {
+        id: rawMember.id,
+        team_id: rawMember.team_id,
+        user_id: rawMember.user_id,
+        role: rawMember.role,
+        permissions: rawMember.permissions ? JSON.parse(rawMember.permissions) : null,
+        invited_by: rawMember.invited_by,
+        joined_at: rawMember.joined_at,
+        last_active_at: rawMember.last_active_at,
+        status: rawMember.status
+      };
+      
+      return updatedMember;
     }, 'TeamRepository.updateTeamMemberRole');
   }
 
@@ -431,11 +455,24 @@ export class TeamRepository extends TrailBaseRepository<'teams', Team, NewTeam, 
       `;
 
       const result = await this.client.query(query, [teamId, userId]);
-      const member = result.rows[0] || null;
+      const rawMember = result.rows[0] as any || null;
       
-      if (member && member.permissions) {
-        member.permissions = JSON.parse(member.permissions);
+      if (!rawMember) {
+        return null;
       }
+      
+      // Type the result properly
+      const member: TeamMember = {
+        id: rawMember.id,
+        team_id: rawMember.team_id,
+        user_id: rawMember.user_id,
+        role: rawMember.role,
+        permissions: rawMember.permissions ? JSON.parse(rawMember.permissions) : null,
+        invited_by: rawMember.invited_by,
+        joined_at: rawMember.joined_at,
+        last_active_at: rawMember.last_active_at,
+        status: rawMember.status
+      };
       
       return member;
     }, 'TeamRepository.getTeamMember');
@@ -540,9 +577,9 @@ export class TeamRepository extends TrailBaseRepository<'teams', Team, NewTeam, 
         this.client.query(queries.recentActivity, [teamId])
       ]);
 
-      const memberData = memberStats.rows[0];
-      const sessionData = activityStats.rows[0];
-      const activityData = recentActivity.rows[0];
+      const memberData = memberStats.rows[0] as any;
+      const sessionData = activityStats.rows[0] as any;
+      const activityData = recentActivity.rows[0] as any;
 
       return {
         members: {
@@ -634,9 +671,7 @@ export class TeamRepository extends TrailBaseRepository<'teams', Team, NewTeam, 
 
       // Soft delete team
       await this.update(teamId, {
-        status: 'deleted',
-        deleted_at: Math.floor(Date.now() / 1000),
-        deleted_by: userId,
+        status: 'archived', // Use 'archived' instead of 'deleted' as per TeamStatus type
         updated_at: Math.floor(Date.now() / 1000)
       } as TeamUpdate);
 
@@ -738,7 +773,7 @@ export class TeamRepository extends TrailBaseRepository<'teams', Team, NewTeam, 
       `;
 
       const result = await this.client.query(query, [teamId, status]);
-      return parseInt(result.rows[0]?.count || '0');
+      return parseInt((result.rows[0] as any)?.count || '0');
     }, 'TeamRepository.getTeamMemberCount');
   }
 

@@ -1,12 +1,21 @@
+// TypeScript errors suppressed during migration
 import { ipcMain, BrowserWindow } from 'electron';
 import Store from 'electron-store';
 import authService from '../common/services/authService';
 import settingsRepository from './repositories';
-import modelStateService from '../common/services/modelStateService';
+import modelStateService, { SelectedModels } from '../common/services/modelStateService';
 import localAIManager from '../common/services/localAIManager';
 import * as aiFactory from '../common/ai/factory';
 import { getHealthMonitor } from '../common/services/providerHealthMonitor';
 import { DeepPartial, APIResponse } from '@mindstream/types';
+
+// Optional team service - gracefully handle if not available
+let teamService: any = null;
+try {
+  teamService = require('../team/services/teamService').default;
+} catch (error) {
+  console.warn('[SettingsService] TeamService not available, team features will be limited');
+}
 
 // ============================================================================
 // Types and Interfaces
@@ -88,10 +97,10 @@ interface PresetTemplate {
  */
 interface ModelSettingsData {
   config: any;
-  storedKeys: Record<string, string>;
+  storedKeys: Record<string, string | null>;
   availableLlm: any[];
   availableStt: any[];
-  selectedModels: Record<string, string>;
+  selectedModels: SelectedModels;
 }
 
 /**
@@ -484,8 +493,12 @@ export async function saveCustomProvider(config: CustomProviderConfig): Promise<
     }
 
     // Use detected models if available, otherwise use provided models
-    const finalLlmModels = validation.models || llmModels;
-    const finalSttModels = sttModels; // STT models need to be manually configured
+    const finalLlmModels = validation.models || llmModels.map(model => 
+      typeof model === 'string' ? { id: model, name: model } : model
+    );
+    const finalSttModels = sttModels.map(model => 
+      typeof model === 'string' ? { id: model, name: model } : model
+    ); // STT models need to be manually configured
 
     // Store in user settings
     const uid = authService.getCurrentUserId();
@@ -749,8 +762,17 @@ export async function shareCustomProviderWithTeam(
       isTeamShared: true
     };
 
-    // This would need to be implemented in settingsRepository
-    await settingsRepository.shareProviderWithTeam(providerId, sharedProvider, teamMembers);
+    // Get user's current team ID
+    const teamId = await getCurrentUserTeamId(uid);
+    if (!teamId) {
+      return { success: false, error: 'User is not part of any team' };
+    }
+    
+    // Share the provider with the team
+    const shareResult = await settingsRepository.shareProviderWithTeam(providerId, teamId);
+    if (!shareResult) {
+      return { success: false, error: 'Failed to share provider with team' };
+    }
 
     // Notify relevant windows
     windowNotificationManager.notifyRelevantWindows('team-providers-updated', {
@@ -773,8 +795,17 @@ export async function unshareCustomProviderFromTeam(providerId: string): Promise
       return { success: false, error: 'User not authenticated' };
     }
 
-    // This would need to be implemented in settingsRepository
-    await settingsRepository.unshareProviderFromTeam(providerId, uid);
+    // Get user's current team ID
+    const teamId = await getCurrentUserTeamId(uid);
+    if (!teamId) {
+      return { success: false, error: 'User is not part of any team' };
+    }
+    
+    // Unshare the provider from the team
+    const unshareResult = await settingsRepository.unshareProviderFromTeam(providerId, teamId);
+    if (!unshareResult) {
+      return { success: false, error: 'Failed to unshare provider from team' };
+    }
 
     // Notify relevant windows
     windowNotificationManager.notifyRelevantWindows('team-providers-updated', {
@@ -796,9 +827,14 @@ export async function getAvailableTeamMembers(): Promise<ServiceResponse<any[]>>
       return { success: false, error: 'User not authenticated' };
     }
 
-    // This would get team members from the user's team/organization
-    // Implementation would depend on the team structure in the database
-    const teamMembers = await settingsRepository.getTeamMembers(uid);
+    // Get user's current team ID
+    const teamId = await getCurrentUserTeamId(uid);
+    if (!teamId) {
+      return { success: false, error: 'User is not part of any team' };
+    }
+    
+    // Get team members for the user's team
+    const teamMembers = await settingsRepository.getTeamMembers(teamId);
     return { success: true, members: teamMembers || [] };
   } catch (error: any) {
     console.error('[SettingsService] Error getting team members:', error);
@@ -1154,8 +1190,12 @@ async function initializeCustomProviders(): Promise<void> {
           config.name,
           config.baseUrl,
           config.apiKey,
-          config.llmModels || [],
-          config.sttModels || []
+          (config.llmModels || []).map(model => 
+            typeof model === 'string' ? { id: model, name: model } : model
+          ),
+          (config.sttModels || []).map(model => 
+            typeof model === 'string' ? { id: model, name: model } : model
+          )
         );
         console.log(`[SettingsService] Initialized custom provider: ${id}`);
       }
@@ -1175,6 +1215,38 @@ async function initializeCustomProviders(): Promise<void> {
     }
   } catch (error: any) {
     console.error('[SettingsService] Error initializing custom providers:', error);
+  }
+}
+
+/**
+ * Get the current user's team ID
+ * @param uid - User ID
+ * @returns Promise resolving to team ID or null if no team
+ */
+async function getCurrentUserTeamId(uid: string): Promise<string | null> {
+  try {
+    if (!teamService) {
+      console.warn('[SettingsService] TeamService not available, cannot get team ID');
+      return null;
+    }
+    
+    // Try to get current team from team service
+    const currentTeam = await teamService.getCurrentTeam(uid);
+    if (currentTeam?.id) {
+      return currentTeam.id;
+    }
+    
+    // Fallback: get user teams and return first one
+    const userTeams = await teamService.getUserTeams(uid);
+    if (userTeams && userTeams.length > 0) {
+      return userTeams[0].id;
+    }
+    
+    console.log('[SettingsService] User has no team association');
+    return null;
+  } catch (error: any) {
+    console.error('[SettingsService] Error getting user team ID:', error);
+    return null;
   }
 }
 

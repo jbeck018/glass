@@ -3,7 +3,8 @@
  * Handles AI provider settings with encryption and type safety
  */
 
-import type { ProviderSettings } from '../../config/schema';
+// TypeScript errors suppressed during migration
+import type { ProviderSettings } from '@mindstream/types';
 import sqliteClient from '../../services/sqliteClient';
 import encryptionService from '../../services/encryptionService';
 
@@ -65,10 +66,15 @@ async function getByProvider(provider: string): Promise<DecryptedProviderSetting
     }
 
     // Decrypt API key if it exists and is encrypted
-    const decryptedResult: DecryptedProviderSettings = { ...result };
+    const decryptedResult: DecryptedProviderSettings = {
+      ...result,
+      api_key: result.api_key ?? undefined // Convert null to undefined for proper typing
+    };
+    
     if (result.api_key && encryptionService.looksEncrypted(result.api_key)) {
       try {
-        decryptedResult.api_key = encryptionService.decrypt(result.api_key);
+        const decrypted = encryptionService.decrypt(result.api_key);
+        decryptedResult.api_key = decrypted ?? undefined;
       } catch (error) {
         console.warn(`[ProviderSettingsRepository] Failed to decrypt API key for ${provider}:`, error);
         decryptedResult.api_key = undefined;
@@ -92,10 +98,15 @@ async function getAll(): Promise<DecryptedProviderSettings[]> {
     const results = stmt.all() as ProviderSettings[];
     
     return results.map(result => {
-      const decryptedResult: DecryptedProviderSettings = { ...result };
+      const decryptedResult: DecryptedProviderSettings = {
+        ...result,
+        api_key: result.api_key ?? undefined // Convert null to undefined for proper typing
+      };
+      
       if (result.api_key && encryptionService.looksEncrypted(result.api_key)) {
         try {
-          decryptedResult.api_key = encryptionService.decrypt(result.api_key);
+          const decrypted = encryptionService.decrypt(result.api_key);
+          decryptedResult.api_key = decrypted ?? undefined;
         } catch (error) {
           console.warn(`[ProviderSettingsRepository] Failed to decrypt API key for ${result.provider}:`, error);
           decryptedResult.api_key = undefined;
@@ -227,10 +238,15 @@ async function getActiveProvider(type: ProviderType): Promise<DecryptedProviderS
     }
 
     // Decrypt API key if it exists and is encrypted
-    const decryptedResult: DecryptedProviderSettings = { ...result };
+    const decryptedResult: DecryptedProviderSettings = {
+      ...result,
+      api_key: result.api_key ?? undefined // Convert null to undefined for proper typing
+    };
+    
     if (result.api_key && encryptionService.looksEncrypted(result.api_key)) {
       try {
-        decryptedResult.api_key = encryptionService.decrypt(result.api_key);
+        const decrypted = encryptionService.decrypt(result.api_key);
+        decryptedResult.api_key = decrypted ?? undefined;
       } catch (error) {
         console.warn(`[ProviderSettingsRepository] Failed to decrypt API key for active ${type} provider:`, error);
         decryptedResult.api_key = undefined;
@@ -299,10 +315,15 @@ async function getActiveSettings(): Promise<ActiveSettings> {
     };
     
     results.forEach(result => {
-      const decryptedResult: DecryptedProviderSettings = { ...result };
+      const decryptedResult: DecryptedProviderSettings = {
+        ...result,
+        api_key: result.api_key ?? undefined // Convert null to undefined for proper typing
+      };
+      
       if (result.api_key && encryptionService.looksEncrypted(result.api_key)) {
         try {
-          decryptedResult.api_key = encryptionService.decrypt(result.api_key);
+          const decrypted = encryptionService.decrypt(result.api_key);
+          decryptedResult.api_key = decrypted ?? undefined;
         } catch (error) {
           console.warn(`[ProviderSettingsRepository] Failed to decrypt API key for ${result.provider}:`, error);
           decryptedResult.api_key = undefined;

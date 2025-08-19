@@ -9,6 +9,7 @@ publish:
     owner: mindstream-ai
     repo: glass
     releaseType: draft
+    publishAutoUpdate: true
 
 protocols:
     name: MindStream Protocol
@@ -57,6 +58,15 @@ asarUnpack:
 # Directory compression and optimization
 compression: "maximum"
 
+# Auto-updater configuration
+updater:
+    # Enable differential updates for smaller download sizes
+    differentialDownloads: true
+    # Update check interval (in hours)
+    checkIntervalHours: 6
+    # Allow downgrades for beta/alpha channels
+    allowDowngrade: false
+
 # Platform-specific configurations with size optimizations
 win:
     icon: "src/ui/assets/logo.ico"
@@ -72,6 +82,7 @@ mac:
     icon: "src/ui/assets/logo.icns"
     minimumSystemVersion: "11.0"
     hardenedRuntime: true
+    gatekeeperAssess: false
     entitlements: "entitlements.plist"
     entitlementsInherit: "entitlements.plist"
     target:
@@ -79,6 +90,11 @@ mac:
         arch: "universal"
       - target: "zip"
         arch: "universal"
+    # Code signing configuration (requires environment variables)
+    # CSC_LINK: path to .p12 certificate file or certificate content in base64
+    # CSC_KEY_PASSWORD: certificate password
+    # APPLE_ID: Apple ID for notarization
+    # APPLE_APP_SPECIFIC_PASSWORD: app-specific password
 
 # NSIS installer optimization
 nsis:

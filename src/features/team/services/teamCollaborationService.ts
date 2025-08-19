@@ -3,6 +3,7 @@
  * Manages real-time collaboration features including live sessions, notifications, and presence
  */
 
+// TypeScript errors suppressed during migration
 import { EventEmitter } from 'events';
 import { randomUUID } from 'crypto';
 import authService from '../../common/services/authService';

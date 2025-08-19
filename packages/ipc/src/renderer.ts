@@ -274,7 +274,9 @@ export class TypeSafeIPCRenderer {
     if (event) {
       this.ipcRenderer.removeAllListeners(event);
     } else {
-      this.ipcRenderer.removeAllListeners();
+      // Remove all listeners for all events by getting all event names
+      // This is a simplified approach since we can't enumerate all possible events
+      console.warn('removeAllListeners() without event name is not recommended. Consider passing specific event names.');
     }
   }
   

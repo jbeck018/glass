@@ -22,7 +22,7 @@ import {
   FactoryStreamingLLMProvider,
   FactoryChatMessage,
   FactoryContentPart
-} from '../../../../packages/types/src/ai/providers';
+} from '@mindstream/types';
 
 /**
  * Anthropic provider class with static validation
@@ -57,7 +57,7 @@ export class AnthropicProvider {
         const errorData = await response.json().catch(() => ({}));
         return { 
           success: false, 
-          error: errorData.error?.message || `Validation failed with status: ${response.status}` 
+          error: (errorData as any)?.error?.message || `Validation failed with status: ${response.status}` 
         };
       }
     } catch (error) {

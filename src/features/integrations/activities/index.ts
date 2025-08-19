@@ -16,8 +16,8 @@
 import {
   ActivityContext,
   ActivityFunction,
-  activity,
-} from '@durableflow/sdk';
+  Activity,
+} from '../../../types/durableflow';
 
 import {
   IntegrationProvider,
@@ -78,11 +78,6 @@ export interface CacheOptions {
  * and prepares the provider for data synchronization.
  */
 export class InitializeIntegrationProviderActivity {
-  @activity({
-    name: 'InitializeIntegrationProvider',
-    version: '1.0',
-    description: 'Initialize and validate integration provider connection'
-  })
   async initializeProvider(
     context: ActivityContext,
     input: {
@@ -162,7 +157,7 @@ export class InitializeIntegrationProviderActivity {
       
       return {
         success: false,
-        error: error.message || 'Unknown initialization error',
+        error: error instanceof Error ? error.message : 'Unknown initialization error',
         retryable: this.isRetryableError(error),
         duration: Date.now() - startTime
       };
@@ -192,10 +187,11 @@ export class InitializeIntegrationProviderActivity {
       
       return { success: true };
     } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
       return {
         success: false,
-        error: error.message,
-        retryable: !error.message.includes('authentication')
+        error: errorMessage,
+        retryable: !errorMessage.includes('authentication')
       };
     }
   }
@@ -255,11 +251,6 @@ export class InitializeIntegrationProviderActivity {
  * connection status, authentication validity, rate limit status, and API availability.
  */
 export class CheckIntegrationHealthActivity {
-  @activity({
-    name: 'CheckIntegrationHealth',
-    version: '1.0',
-    description: 'Perform comprehensive health check on integration provider'
-  })
   async checkHealth(
     context: ActivityContext,
     input: IntegrationHealthInput
@@ -338,7 +329,7 @@ export class CheckIntegrationHealthActivity {
         checks: [{
           type: 'error',
           status: 'fail',
-          message: error.message || 'Unknown health check error'
+          message: error instanceof Error ? error.message : 'Unknown health check error'
         }],
         lastCheckAt: new Date()
       };
@@ -365,7 +356,7 @@ export class CheckIntegrationHealthActivity {
       return {
         type: 'connection',
         status: 'fail' as const,
-        message: `Connection failed: ${error.message}`
+        message: `Connection failed: ${error instanceof Error ? error.message : String(error)}`
       };
     }
   }
@@ -402,7 +393,7 @@ export class CheckIntegrationHealthActivity {
       return {
         type: 'authentication',
         status: 'fail' as const,
-        message: `Authentication check failed: ${error.message}`
+        message: `Authentication check failed: ${error instanceof Error ? error.message : String(error)}`
       };
     }
   }
@@ -435,7 +426,7 @@ export class CheckIntegrationHealthActivity {
       return {
         type: 'rate_limit',
         status: 'fail' as const,
-        message: `Rate limit check failed: ${error.message}`
+        message: `Rate limit check failed: ${error instanceof Error ? error.message : String(error)}`
       };
     }
   }
@@ -468,7 +459,7 @@ export class CheckIntegrationHealthActivity {
       return {
         type: 'api_availability',
         status: 'fail' as const,
-        message: `API unavailable: ${error.message}`
+        message: `API unavailable: ${error instanceof Error ? error.message : String(error)}`
       };
     }
   }
@@ -487,11 +478,6 @@ export class CheckIntegrationHealthActivity {
 export class MakeProviderApiCallActivity {
   private rateLimitCache = new Map<string, { count: number; resetTime: Date }>();
 
-  @activity({
-    name: 'MakeProviderApiCall',
-    version: '1.0',
-    description: 'Make rate-limited API call to integration provider'
-  })
   async makeApiCall(
     context: ActivityContext,
     input: {
@@ -583,7 +569,7 @@ export class MakeProviderApiCallActivity {
       
       return {
         success: false,
-        error: error.message || 'API call failed',
+        error: error instanceof Error ? error.message : 'API call failed',
         retryable: this.isRetryableError(error),
         duration: Date.now() - startTime
       };
@@ -712,7 +698,7 @@ export class MakeProviderApiCallActivity {
     } catch (error) {
       return {
         success: false,
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
         retryable: true
       };
     }
@@ -820,3 +806,6 @@ export function generateCacheKey(
 
 export * from './webhook-handler';
 export * from './integration-sync';
+export * from './IntegrationActivities';
+export * from './TransformationActivities';
+export * from './WebhookActivities';

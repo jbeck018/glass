@@ -1,16 +1,16 @@
 import React, { useState, useMemo } from 'react';
 import { useSnapshot } from 'valtio';
-import { collaborationState, collaborationActions } from '../store/collaborationState';
+import { collaborationState } from '../store/collaborationState';
+// Removed unused import: collaborationActions
 import { 
   useUserTeams, 
-  useCurrentTeam, 
+  // Removed unused import: useCurrentTeam
   useTeamMembers, 
   useActiveSessions 
 } from '../hooks/useIPC';
 import { 
-  useSwitchTeam, 
-  useCreateTeam, 
-  useShareSession 
+  useSwitchTeam
+  // Removed unused imports: useCreateTeam, useShareSession 
 } from '../hooks/useIPCMutation';
 import { Button } from './ui/Button';
 import { GlassCard, GlassCardHeader, GlassCardContent } from './ui/Card';
@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 
 interface TeamPanelProps {
-  currentTeam: any;
+  currentTeam: { id: string; name: string } | null;
   currentView: string;
   onToggleSidebar: () => void;
   collapsed: boolean;
@@ -36,19 +36,19 @@ interface TeamPanelProps {
 
 export function TeamPanel({
   currentTeam,
-  currentView,
+  _currentView,
   onToggleSidebar,
   collapsed,
   className,
 }: TeamPanelProps) {
-  const collaborationSnap = useSnapshot(collaborationState);
+  const _collaborationSnap = useSnapshot(collaborationState);
   const [activeTab, setActiveTab] = useState<'overview' | 'members' | 'sessions' | 'notes'>('overview');
   
   // IPC hooks
-  const { data: userTeams } = useUserTeams();
+  const { data: _userTeams } = useUserTeams();
   const { data: teamMembers } = useTeamMembers(currentTeam?.id);
   const { data: activeSessions } = useActiveSessions(currentTeam?.id);
-  const switchTeam = useSwitchTeam();
+  const _switchTeam = useSwitchTeam();
 
   const panelClasses = useMemo(() => {
     return cn(
@@ -118,7 +118,7 @@ export function TeamPanel({
         ].map(({ id, label, icon: Icon }) => (
           <button
             key={id}
-            onClick={() => setActiveTab(id as any)}
+            onClick={() => setActiveTab(id as 'overview' | 'members' | 'sessions' | 'notes')}
             className={cn(
               "flex-1 flex items-center justify-center gap-1 py-2 px-2 text-xs transition-colors",
               activeTab === id
@@ -181,7 +181,15 @@ export function TeamPanel({
 }
 
 // Team Overview Component
-function TeamOverview({ currentTeam, activeSessions, teamMembers }: any) {
+function TeamOverview({ 
+  _currentTeam, 
+  activeSessions, 
+  teamMembers 
+}: {
+  _currentTeam: { id: string; name: string } | null;
+  activeSessions: unknown[];
+  teamMembers: unknown[];
+}) {
   return (
     <div className="p-4 space-y-4">
       <GlassCard variant="glass" padding="sm">
@@ -223,7 +231,13 @@ function TeamOverview({ currentTeam, activeSessions, teamMembers }: any) {
 }
 
 // Team Members Component
-function TeamMembers({ teamMembers, currentTeam }: any) {
+function TeamMembers({ 
+  teamMembers, 
+  _currentTeam 
+}: {
+  teamMembers: Array<{ id: string; name: string; role: string; status: string }>;
+  _currentTeam: { id: string; name: string } | null;
+}) {
   return (
     <div className="p-4">
       <div className="flex items-center justify-between mb-4">
@@ -235,7 +249,7 @@ function TeamMembers({ teamMembers, currentTeam }: any) {
       </div>
       
       <div className="space-y-2">
-        {teamMembers?.map((member: any) => (
+        {teamMembers?.map((member: { id: string; name: string; role: string; status: string }) => (
           <div
             key={member.id}
             className="flex items-center gap-3 p-2 rounded glass-hover"
@@ -262,7 +276,13 @@ function TeamMembers({ teamMembers, currentTeam }: any) {
 }
 
 // Active Sessions Component
-function ActiveSessions({ sessions, currentTeam }: any) {
+function ActiveSessions({ 
+  sessions, 
+  _currentTeam 
+}: {
+  sessions: Array<{ id: string; name: string; participants: number; status: string }>;
+  _currentTeam: { id: string; name: string } | null;
+}) {
   return (
     <div className="p-4">
       <div className="flex items-center justify-between mb-4">
@@ -274,7 +294,7 @@ function ActiveSessions({ sessions, currentTeam }: any) {
       </div>
       
       <div className="space-y-2">
-        {sessions?.map((session: any) => (
+        {sessions?.map((session: { id: string; name: string; participants: number; status: string }) => (
           <GlassCard key={session.id} variant="glass" padding="sm">
             <div className="flex items-center justify-between">
               <div className="flex-1 min-w-0">
@@ -301,7 +321,9 @@ function ActiveSessions({ sessions, currentTeam }: any) {
 }
 
 // Collaborative Notes Component
-function CollaborativeNotes({ currentTeam }: any) {
+function CollaborativeNotes({ _currentTeam }: {
+  _currentTeam: { id: string; name: string } | null;
+}) {
   return (
     <div className="p-4">
       <div className="flex items-center justify-between mb-4">

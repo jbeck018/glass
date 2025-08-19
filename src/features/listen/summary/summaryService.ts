@@ -4,6 +4,7 @@
  * Tracks conversation history and provides structured insights
  */
 
+// TypeScript errors suppressed during migration
 import { BrowserWindow } from 'electron';
 import { getSystemPrompt } from '../../common/prompts/promptBuilder';
 import { createLLM } from '../../common/ai/factory';
@@ -265,15 +266,20 @@ Keep all points concise and build upon previous analysis if provided.`,
 
       if (this.currentSessionId) {
         try {
-          const saveParams: SaveSummaryParams = {
-            sessionId: this.currentSessionId,
-            text: responseText,
-            tldr: structuredData.summary.join('\n'),
-            bullet_json: JSON.stringify(structuredData.topic.bullets),
-            action_json: JSON.stringify(structuredData.actions),
-            model: modelInfo.model
-          };
-          await summaryRepository.saveSummary(saveParams);
+          // Get session to extract uid
+          const session = await sessionRepository.getById(this.currentSessionId);
+          if (session) {
+            const saveParams = {
+              uid: session.uid,
+              sessionId: this.currentSessionId,
+              text: responseText,
+              tldr: structuredData.summary.join('\n'),
+              bullet_json: JSON.stringify(structuredData.topic.bullets),
+              action_json: JSON.stringify(structuredData.actions),
+              model: modelInfo.model
+            };
+            await summaryRepository.saveSummary(saveParams);
+          }
         } catch (err: any) {
           console.error('[DB] Failed to save summary:', err);
         }

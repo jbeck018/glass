@@ -1,1 +1,618 @@
-// Temporal Webhook Processing Workflow - Reliable webhook processing with retries\n// TypeScript implementation with durable-flow SDK integration\n\nimport type {\n  WebhookProcessingConfig,\n  WebhookProcessingSession,\n  WebhookProcessingResult,\n  ProcessingStatus,\n  ProcessingError,\n  WorkflowRetryPolicy,\n  WebhookEventCategory\n} from '../../../../packages/types/src/integrations';\n\n// Import durable-flow SDK types and functions\n// These would be imported from the actual durable-flow SDK when available\ninterface DurableFlowWorkflow {\n  proxyActivities(config: {\n    startToCloseTimeout: string;\n    heartbeatTimeout: string;\n    retryPolicy: WorkflowRetryPolicy;\n  }): any;\n  sleep(duration: string | number): Promise<void>;\n  currentTimeMillis(): number;\n  uuid4(): string;\n  setHandler(signal: string, handler: () => Promise<void>): void;\n  condition(predicate: () => boolean): Promise<void>;\n}\n\n// Mock durable-flow functions for now - replace with actual imports\nconst proxyActivities = (config: {\n  startToCloseTimeout: string;\n  heartbeatTimeout: string;\n  retryPolicy: WorkflowRetryPolicy;\n}) => {\n  // This would be the actual durable-flow proxyActivities function\n  return {} as any;\n};\n\nconst sleep = (duration: string | number): Promise<void> => {\n  const ms = typeof duration === 'string' \n    ? parseInt(duration.replace(/[^0-9]/g, '')) * (duration.includes('m') ? 60000 : duration.includes('s') ? 1000 : 1)\n    : duration;\n  return new Promise(resolve => setTimeout(resolve, ms));\n};\n\nconst currentTimeMillis = (): number => Date.now();\nconst uuid4 = (): string => {\n  const { v4 } = require('uuid');\n  return v4();\n};\n\nconst setHandler = (signal: string, handler: () => Promise<void>): void => {\n  // This would register a signal handler\n};\n\nconst condition = (predicate: () => boolean): Promise<void> => {\n  // This would wait for a condition to be true\n  return new Promise((resolve) => {\n    const check = () => {\n      if (predicate()) {\n        resolve();\n      } else {\n        setTimeout(check, 100);\n      }\n    };\n    check();\n  });\n};\n\n// Activity interfaces - these would be implemented by actual activities\ninterface WebhookProcessingActivities {\n  startWebhookProcessing(session: WebhookProcessingSession): Promise<void>;\n  validateWebhookPayload(integrationId: string, payload: unknown, headers: Record<string, string>): Promise<{ valid: boolean; error?: string }>;\n  checkWebhookDuplicate(integrationId: string, payload: unknown, headers: Record<string, string>): Promise<boolean>;\n  markWebhookAsSkipped(eventId: string, reason: string): Promise<void>;\n  getIntegrationConfig(integrationId: string): Promise<any>;\n  getDataMappings(integrationId: string): Promise<any>;\n  transformWebhookData(payload: unknown, mappings: any, schema: any): Promise<any>;\n  determineWebhookEventType(integrationId: string, payload: unknown, headers: Record<string, string>): Promise<{ category: WebhookEventCategory; name: string }>;\n  completeWebhookProcessing(session: WebhookProcessingSession): Promise<void>;\n  failWebhookProcessing(session: WebhookProcessingSession): Promise<void>;\n  emitWebhookEvent(eventType: string, eventId: string, integrationId: string, data: any): Promise<void>;\n  scheduleWebhookRetry(eventId: string, error: string, delayMs: number): Promise<void>;\n  markWebhookAsFailed(eventId: string, error: string): Promise<void>;\n  checkWebhookRateLimit(integrationId: string): Promise<{ allowed: boolean; retryAfter?: number }>;\n  \n  // Data sync activities\n  determineRecordOperation(integrationId: string, record: any, eventType: any): Promise<{ type: 'create' | 'update' | 'delete' | 'upsert'; entityType: string; existingId?: string }>;\n  createRecord(integrationId: string, record: any, entityType: string): Promise<any>;\n  updateRecord(integrationId: string, record: any, entityType: string, existingId: string): Promise<any>;\n  deleteRecord(integrationId: string, existingId: string, entityType: string): Promise<any>;\n  upsertRecord(integrationId: string, record: any, entityType: string): Promise<{ created: boolean }>;\n  logDataSyncOperation(integrationId: string, operation: any, result: any): Promise<void>;\n  updateLastWebhookTimestamp(integrationId: string, timestamp: number): Promise<void>;\n  \n  // Notification activities\n  determineNotificationTargets(integrationId: string, notification: any, eventType: any): Promise<any[]>;\n  getNotificationPreferences(targetId: string, targetType: string): Promise<{ enabled: boolean; channels: string[] }>;\n  sendNotification(target: any, notification: any, eventType: any, preferences: any): Promise<void>;\n  logNotificationWebhook(integrationId: string, notification: any, targets: any[]): Promise<void>;\n  \n  // Status update activities\n  applyStatusUpdate(integrationId: string, update: any, eventType: any): Promise<void>;\n  checkIntegrationHealth(integrationId: string): Promise<void>;\n  logStatusUpdate(integrationId: string, update: any, eventType: any): Promise<void>;\n  \n  // System event activities\n  handleAuthRevoked(integrationId: string, data: any): Promise<void>;\n  handlePermissionChanged(integrationId: string, data: any): Promise<void>;\n  handleRateLimitChanged(integrationId: string, data: any): Promise<void>;\n  handleWebhookTest(integrationId: string, data: any): Promise<void>;\n  handleGenericSystemEvent(integrationId: string, data: any, eventType: any): Promise<void>;\n  logSystemEvent(integrationId: string, data: any, eventType: any): Promise<void>;\n  \n  // Generic webhook activities\n  storeGenericWebhookData(integrationId: string, data: any, eventType: any): Promise<void>;\n  getCustomWebhookHandlers(integrationId: string, eventType: string): Promise<any[]>;\n  executeCustomWebhookHandler(handler: any, data: any, eventType: any): Promise<void>;\n  logGenericWebhook(integrationId: string, data: any, eventType: any): Promise<void>;\n}\n\n// Import activity interfaces\nconst activities = proxyActivities({\n  startToCloseTimeout: '5m',\n  heartbeatTimeout: '30s',\n  retryPolicy: {\n    initialInterval: '1s',\n    maximumInterval: '30s',\n    backoffCoefficient: 2,\n    maximumAttempts: 5,\n    nonRetryableErrorTypes: ['ValidationError', 'AuthenticationError']\n  }\n}) as WebhookProcessingActivities;\n\n/**\n * Main webhook processing workflow\n * Handles incoming webhooks with validation, transformation, and routing\n */\nexport async function webhookProcessingWorkflow(\n  eventId: string,\n  integrationId: string,\n  payload: unknown,\n  headers: Record<string, string> = {},\n  isRetry = false\n): Promise<WebhookProcessingResult> {\n  console.log(`[WebhookProcessingWorkflow] Processing webhook event ${eventId} for integration ${integrationId}`);\n\n  const processingSession: WebhookProcessingSession = {\n    id: uuid4(),\n    eventId,\n    integrationId,\n    status: 'processing',\n    startTime: currentTimeMillis(),\n    isRetry,\n    retryCount: 0\n  };\n\n  try {\n    // Start processing session\n    await activities.startWebhookProcessing(processingSession);\n\n    // Validate webhook payload\n    const validationResult = await activities.validateWebhookPayload(integrationId, payload, headers);\n    if (!validationResult.valid) {\n      throw new Error(`Webhook validation failed: ${validationResult.error}`);\n    }\n\n    // Check for duplicate webhook (idempotency)\n    const isDuplicate = await activities.checkWebhookDuplicate(integrationId, payload, headers);\n    if (isDuplicate) {\n      console.log(`[WebhookProcessingWorkflow] Duplicate webhook detected for event ${eventId}, skipping`);\n      await activities.markWebhookAsSkipped(eventId, 'duplicate');\n      return { success: true, eventType: 'duplicate', processedRecords: 0 };\n    }\n\n    // Get integration configuration and data mappings\n    const [integration, dataMappings] = await Promise.all([\n      activities.getIntegrationConfig(integrationId),\n      activities.getDataMappings(integrationId)\n    ]);\n\n    if (!integration) {\n      throw new Error(`Integration ${integrationId} not found`);\n    }\n\n    // Transform webhook data according to mappings\n    const transformedData = await activities.transformWebhookData(payload, dataMappings, integration.schema);\n\n    // Determine webhook event type and route accordingly\n    const eventType = await activities.determineWebhookEventType(integrationId, payload, headers);\n    \n    let processingResult: WebhookProcessingResult;\n    switch (eventType.category) {\n      case 'data_sync':\n        processingResult = await processDataSyncWebhook(integrationId, transformedData, eventType);\n        break;\n      case 'notification':\n        processingResult = await processNotificationWebhook(integrationId, transformedData, eventType);\n        break;\n      case 'status_update':\n        processingResult = await processStatusUpdateWebhook(integrationId, transformedData, eventType);\n        break;\n      case 'system_event':\n        processingResult = await processSystemEventWebhook(integrationId, transformedData, eventType);\n        break;\n      default:\n        processingResult = await processGenericWebhook(integrationId, transformedData, eventType);\n    }\n\n    // Update processing session with results\n    processingSession.status = 'completed';\n    processingSession.endTime = currentTimeMillis();\n    processingSession.duration = processingSession.endTime - processingSession.startTime;\n    processingSession.result = processingResult;\n\n    await activities.completeWebhookProcessing(processingSession);\n\n    // Emit webhook processed event\n    await activities.emitWebhookEvent('processed', eventId, integrationId, {\n      eventType: eventType.name,\n      result: processingResult,\n      duration: processingSession.duration\n    });\n\n    console.log(`[WebhookProcessingWorkflow] Successfully processed webhook ${eventId}`);\n    return processingResult;\n\n  } catch (error) {\n    console.error(`[WebhookProcessingWorkflow] Failed to process webhook ${eventId}:`, error);\n\n    // Update processing session with error\n    processingSession.status = 'failed';\n    processingSession.endTime = currentTimeMillis();\n    processingSession.duration = processingSession.endTime - processingSession.startTime;\n    processingSession.error = (error as Error).message;\n\n    await activities.failWebhookProcessing(processingSession);\n\n    // Emit webhook failed event\n    await activities.emitWebhookEvent('failed', eventId, integrationId, {\n      error: (error as Error).message,\n      duration: processingSession.duration,\n      retryCount: processingSession.retryCount\n    });\n\n    // Determine if we should retry\n    if (shouldRetryWebhookProcessing(error as Error, processingSession)) {\n      console.log(`[WebhookProcessingWorkflow] Scheduling retry for webhook ${eventId}`);\n      await activities.scheduleWebhookRetry(eventId, (error as Error).message, calculateRetryDelay(processingSession.retryCount));\n    } else {\n      // Mark as permanently failed\n      await activities.markWebhookAsFailed(eventId, (error as Error).message);\n    }\n\n    throw error;\n  }\n}\n\n/**\n * Process data synchronization webhooks\n * These webhooks contain data changes that need to be synced to MindStream\n */\nasync function processDataSyncWebhook(\n  integrationId: string,\n  transformedData: any,\n  eventType: { category: WebhookEventCategory; name: string }\n): Promise<WebhookProcessingResult> {\n  console.log(`[WebhookProcessingWorkflow] Processing data sync webhook: ${eventType.name}`);\n\n  const result: WebhookProcessingResult = {\n    success: true,\n    eventType: eventType.name,\n    processedRecords: 0,\n    errors: []\n  };\n\n  const stats = {\n    recordsCreated: 0,\n    recordsUpdated: 0,\n    recordsDeleted: 0\n  };\n\n  try {\n    // Extract records from transformed data\n    const records = transformedData.records || [transformedData];\n\n    for (const record of records) {\n      try {\n        // Check rate limits before processing each record\n        const rateLimitResult = await activities.checkWebhookRateLimit(integrationId);\n        if (!rateLimitResult.allowed) {\n          await sleep(`${rateLimitResult.retryAfter}s`);\n        }\n\n        // Determine operation type (create, update, delete)\n        const operation = await activities.determineRecordOperation(integrationId, record, eventType);\n\n        let operationResult: any;\n        switch (operation.type) {\n          case 'create':\n            operationResult = await activities.createRecord(integrationId, record, operation.entityType);\n            stats.recordsCreated++;\n            break;\n          case 'update':\n            operationResult = await activities.updateRecord(integrationId, record, operation.entityType, operation.existingId!);\n            stats.recordsUpdated++;\n            break;\n          case 'delete':\n            operationResult = await activities.deleteRecord(integrationId, operation.existingId!, operation.entityType);\n            stats.recordsDeleted++;\n            break;\n          case 'upsert':\n            operationResult = await activities.upsertRecord(integrationId, record, operation.entityType);\n            if (operationResult.created) {\n              stats.recordsCreated++;\n            } else {\n              stats.recordsUpdated++;\n            }\n            break;\n        }\n\n        result.processedRecords++;\n\n        // Log the operation for audit trail\n        await activities.logDataSyncOperation(integrationId, operation, operationResult);\n\n      } catch (recordError) {\n        console.error(`[WebhookProcessingWorkflow] Error processing record:`, recordError);\n        result.errors = result.errors || [];\n        result.errors.push({\n          code: 'RECORD_PROCESSING_ERROR',\n          message: (recordError as Error).message,\n          record_id: record.id || 'unknown'\n        });\n      }\n    }\n\n    // Update integration last sync timestamp\n    await activities.updateLastWebhookTimestamp(integrationId, currentTimeMillis());\n\n    // Add stats to result metadata\n    result.metadata = {\n      ...result.metadata,\n      ...stats\n    };\n\n    return result;\n\n  } catch (error) {\n    console.error(`[WebhookProcessingWorkflow] Data sync webhook processing failed:`, error);\n    throw error;\n  }\n}\n\n/**\n * Process notification webhooks\n * These webhooks trigger notifications to users or teams\n */\nasync function processNotificationWebhook(\n  integrationId: string,\n  transformedData: any,\n  eventType: { category: WebhookEventCategory; name: string }\n): Promise<WebhookProcessingResult> {\n  console.log(`[WebhookProcessingWorkflow] Processing notification webhook: ${eventType.name}`);\n\n  const result: WebhookProcessingResult = {\n    success: true,\n    eventType: eventType.name,\n    processedRecords: 0,\n    errors: []\n  };\n\n  let notificationsSent = 0;\n\n  try {\n    // Extract notification data\n    const notifications = transformedData.notifications || [transformedData];\n\n    for (const notification of notifications) {\n      try {\n        // Determine target users/teams for notification\n        const targets = await activities.determineNotificationTargets(integrationId, notification, eventType);\n\n        for (const target of targets) {\n          // Check notification preferences\n          const preferences = await activities.getNotificationPreferences(target.id, target.type);\n          \n          if (preferences.enabled && preferences.channels.includes(eventType.name)) {\n            // Send notification\n            await activities.sendNotification(target, notification, eventType, preferences);\n            notificationsSent++;\n          }\n        }\n\n        // Log notification for audit trail\n        await activities.logNotificationWebhook(integrationId, notification, targets);\n        result.processedRecords++;\n\n      } catch (notificationError) {\n        console.error(`[WebhookProcessingWorkflow] Error processing notification:`, notificationError);\n        result.errors = result.errors || [];\n        result.errors.push({\n          code: 'NOTIFICATION_ERROR',\n          message: (notificationError as Error).message,\n          record_id: notification.id || 'unknown'\n        });\n      }\n    }\n\n    result.metadata = {\n      ...result.metadata,\n      notificationsSent\n    };\n\n    return result;\n\n  } catch (error) {\n    console.error(`[WebhookProcessingWorkflow] Notification webhook processing failed:`, error);\n    throw error;\n  }\n}\n\n/**\n * Process status update webhooks\n * These webhooks update the status of integration or related entities\n */\nasync function processStatusUpdateWebhook(\n  integrationId: string,\n  transformedData: any,\n  eventType: { category: WebhookEventCategory; name: string }\n): Promise<WebhookProcessingResult> {\n  console.log(`[WebhookProcessingWorkflow] Processing status update webhook: ${eventType.name}`);\n\n  const result: WebhookProcessingResult = {\n    success: true,\n    eventType: eventType.name,\n    processedRecords: 0,\n    errors: []\n  };\n\n  try {\n    // Extract status updates\n    const updates = transformedData.updates || [transformedData];\n\n    for (const update of updates) {\n      try {\n        // Apply status update\n        await activities.applyStatusUpdate(integrationId, update, eventType);\n        result.processedRecords++;\n\n        // Check if status update affects integration health\n        if (update.affects_integration) {\n          await activities.checkIntegrationHealth(integrationId);\n        }\n\n        // Log status update\n        await activities.logStatusUpdate(integrationId, update, eventType);\n\n      } catch (updateError) {\n        console.error(`[WebhookProcessingWorkflow] Error processing status update:`, updateError);\n        result.errors = result.errors || [];\n        result.errors.push({\n          code: 'STATUS_UPDATE_ERROR',\n          message: (updateError as Error).message,\n          record_id: update.id || 'unknown'\n        });\n      }\n    }\n\n    return result;\n\n  } catch (error) {\n    console.error(`[WebhookProcessingWorkflow] Status update webhook processing failed:`, error);\n    throw error;\n  }\n}\n\n/**\n * Process system event webhooks\n * These webhooks handle system-level events like authentication changes\n */\nasync function processSystemEventWebhook(\n  integrationId: string,\n  transformedData: any,\n  eventType: { category: WebhookEventCategory; name: string }\n): Promise<WebhookProcessingResult> {\n  console.log(`[WebhookProcessingWorkflow] Processing system event webhook: ${eventType.name}`);\n\n  const result: WebhookProcessingResult = {\n    success: true,\n    eventType: eventType.name,\n    processedRecords: 1,\n    errors: []\n  };\n\n  try {\n    // Handle different system events\n    switch (eventType.name) {\n      case 'auth_revoked':\n        await activities.handleAuthRevoked(integrationId, transformedData);\n        break;\n      case 'permission_changed':\n        await activities.handlePermissionChanged(integrationId, transformedData);\n        break;\n      case 'rate_limit_changed':\n        await activities.handleRateLimitChanged(integrationId, transformedData);\n        break;\n      case 'webhook_test':\n        await activities.handleWebhookTest(integrationId, transformedData);\n        break;\n      default:\n        await activities.handleGenericSystemEvent(integrationId, transformedData, eventType);\n    }\n\n    // Log system event\n    await activities.logSystemEvent(integrationId, transformedData, eventType);\n\n    return result;\n\n  } catch (error) {\n    console.error(`[WebhookProcessingWorkflow] System event webhook processing failed:`, error);\n    throw error;\n  }\n}\n\n/**\n * Process generic webhooks that don't fit specific categories\n */\nasync function processGenericWebhook(\n  integrationId: string,\n  transformedData: any,\n  eventType: { category: WebhookEventCategory; name: string }\n): Promise<WebhookProcessingResult> {\n  console.log(`[WebhookProcessingWorkflow] Processing generic webhook: ${eventType.name}`);\n\n  const result: WebhookProcessingResult = {\n    success: true,\n    eventType: eventType.name,\n    processedRecords: 1\n  };\n\n  try {\n    // Store generic webhook data for later processing or analysis\n    await activities.storeGenericWebhookData(integrationId, transformedData, eventType);\n\n    // Check if there are any custom handlers for this event type\n    const customHandlers = await activities.getCustomWebhookHandlers(integrationId, eventType.name);\n    \n    for (const handler of customHandlers) {\n      try {\n        await activities.executeCustomWebhookHandler(handler, transformedData, eventType);\n      } catch (handlerError) {\n        console.error(`[WebhookProcessingWorkflow] Custom handler error:`, handlerError);\n        // Don't fail the entire webhook for custom handler errors\n        result.errors = result.errors || [];\n        result.errors.push({\n          code: 'CUSTOM_HANDLER_ERROR',\n          message: (handlerError as Error).message,\n          metadata: { handlerId: handler.id }\n        });\n      }\n    }\n\n    // Log generic webhook\n    await activities.logGenericWebhook(integrationId, transformedData, eventType);\n\n    return result;\n\n  } catch (error) {\n    console.error(`[WebhookProcessingWorkflow] Generic webhook processing failed:`, error);\n    throw error;\n  }\n}\n\n/**\n * Determine if webhook processing should be retried\n */\nfunction shouldRetryWebhookProcessing(error: Error, processingSession: WebhookProcessingSession): boolean {\n  // Don't retry validation errors\n  if (error.name === 'ValidationError') {\n    return false;\n  }\n\n  // Don't retry authentication errors\n  if (error.name === 'AuthenticationError' || error.message.includes('unauthorized')) {\n    return false;\n  }\n\n  // Don't retry if we've already retried too many times\n  if (processingSession.retryCount >= 5) {\n    return false;\n  }\n\n  // Retry for network errors, temporary failures, and rate limiting\n  return true;\n}\n\n/**\n * Calculate retry delay with exponential backoff\n */\nfunction calculateRetryDelay(retryCount: number): number {\n  const baseDelay = 1000; // 1 second\n  const maxDelay = 300000; // 5 minutes\n  \n  const delay = Math.min(baseDelay * Math.pow(2, retryCount), maxDelay);\n  \n  // Add jitter to avoid thundering herd\n  const jitter = Math.random() * 0.1 * delay;\n  \n  return delay + jitter;\n}\n\n/**\n * Signal handlers for workflow control\n */\nsetHandler('pauseProcessing', async () => {\n  console.log('[WebhookProcessingWorkflow] Received pause signal');\n  await condition(() => false); // Wait for resume\n});\n\nsetHandler('resumeProcessing', async () => {\n  console.log('[WebhookProcessingWorkflow] Received resume signal');\n});\n\nsetHandler('cancelProcessing', async () => {\n  console.log('[WebhookProcessingWorkflow] Received cancel signal');\n  throw new Error('Webhook processing cancelled by user');\n});\n\n// Export workflow types for external use\nexport type {\n  WebhookProcessingConfig,\n  WebhookProcessingSession,\n  WebhookProcessingResult,\n  ProcessingStatus,\n  ProcessingError\n};\n\n// Export the workflow function as default\nexport default {\n  webhookProcessingWorkflow\n};
+/**
+ * Webhook Processing Workflow - Reliable webhook processing with retries
+ * TypeScript implementation with proper type safety and durable-flow SDK integration
+ */
+
+import {
+  WorkflowFunction,
+  WorkflowContext,
+  ActivityOptions,
+  workflow,
+  Duration
+} from '@durableflow/sdk';
+
+// createDuration utility functions
+export const createDuration = {
+  fromMinutes: (minutes: number): Duration => ({ seconds: minutes * 60 } as Duration),
+  fromSeconds: (seconds: number): Duration => ({ seconds } as Duration),
+  fromHours: (hours: number): Duration => ({ seconds: hours * 3600 } as Duration),
+  fromMilliseconds: (ms: number): Duration => ({ seconds: ms / 1000 } as Duration),
+};
+
+// Mock createActivityProxy since it's not available in the SDK - handled by function below
+import {
+  WebhookProcessingConfig,
+  WebhookProcessingSession,
+  WebhookProcessingResult,
+  IntegrationRecord,
+  IntegrationConfig,
+  RateLimitResult,
+  WebhookEventCategory,
+  ProcessingError
+} from '@mindstream/types';
+
+// Activity definitions for webhook processing
+interface WebhookActivities {
+  startWebhookProcessing(session: WebhookProcessingSession): Promise<void>;
+  validateWebhookPayload(integrationId: string, payload: unknown, headers: Record<string, string>): Promise<{ valid: boolean; error?: string }>;
+  checkWebhookDuplicate(integrationId: string, payload: unknown, headers: Record<string, string>): Promise<boolean>;
+  markWebhookAsSkipped(eventId: string, reason: string): Promise<void>;
+  getIntegrationConfig(integrationId: string): Promise<IntegrationConfig | null>;
+  getDataMappings(integrationId: string): Promise<Record<string, unknown>>;
+  transformWebhookData(payload: unknown, mappings: Record<string, unknown>, schema: unknown): Promise<Record<string, unknown>>;
+  determineWebhookEventType(integrationId: string, payload: unknown, headers: Record<string, string>): Promise<{ category: WebhookEventCategory; name: string }>;
+  completeWebhookProcessing(session: WebhookProcessingSession): Promise<void>;
+  failWebhookProcessing(session: WebhookProcessingSession): Promise<void>;
+  emitWebhookEvent(eventType: string, eventId: string, integrationId: string, data: Record<string, unknown>): Promise<void>;
+  scheduleWebhookRetry(eventId: string, errorMessage: string, delayMs: number): Promise<void>;
+  markWebhookAsFailed(eventId: string, errorMessage: string): Promise<void>;
+  
+  // Data sync activities
+  checkWebhookRateLimit(integrationId: string): Promise<RateLimitResult>;
+  determineRecordOperation(integrationId: string, record: Record<string, unknown>, eventType: { name: string; category: WebhookEventCategory }): Promise<{ type: string; entityType: string; existingId?: string }>;
+  createRecord(integrationId: string, record: Record<string, unknown>, entityType: string): Promise<{ success: boolean; id?: string; created?: boolean }>;
+  updateRecord(integrationId: string, record: Record<string, unknown>, entityType: string, existingId: string): Promise<{ success: boolean; updated?: boolean }>;
+  deleteRecord(integrationId: string, existingId: string, entityType: string): Promise<{ success: boolean; deleted?: boolean }>;
+  upsertRecord(integrationId: string, record: Record<string, unknown>, entityType: string): Promise<{ success: boolean; created?: boolean; updated?: boolean }>;
+  logDataSyncOperation(integrationId: string, operation: unknown, result: unknown): Promise<void>;
+  updateLastWebhookTimestamp(integrationId: string, timestamp: number): Promise<void>;
+  
+  // Notification activities
+  determineNotificationTargets(integrationId: string, notification: Record<string, unknown>, eventType: { name: string; category: WebhookEventCategory }): Promise<Array<{ id: string; type: string }>>;
+  getNotificationPreferences(targetId: string, targetType: string): Promise<{ enabled: boolean; channels: string[] }>;
+  sendNotification(target: { id: string; type: string }, notification: Record<string, unknown>, eventType: { name: string; category: WebhookEventCategory }, preferences: { enabled: boolean; channels: string[] }): Promise<void>;
+  logNotificationWebhook(integrationId: string, notification: Record<string, unknown>, targets: Array<{ id: string; type: string }>): Promise<void>;
+  
+  // Status update activities
+  applyStatusUpdate(integrationId: string, update: Record<string, unknown>, eventType: { name: string; category: WebhookEventCategory }): Promise<void>;
+  checkIntegrationHealth(integrationId: string): Promise<void>;
+  logStatusUpdate(integrationId: string, update: Record<string, unknown>, eventType: { name: string; category: WebhookEventCategory }): Promise<void>;
+  
+  // System event activities
+  handleAuthRevoked(integrationId: string, data: Record<string, unknown>): Promise<void>;
+  handlePermissionChanged(integrationId: string, data: Record<string, unknown>): Promise<void>;
+  handleRateLimitChanged(integrationId: string, data: Record<string, unknown>): Promise<void>;
+  handleWebhookTest(integrationId: string, data: Record<string, unknown>): Promise<void>;
+  handleGenericSystemEvent(integrationId: string, data: Record<string, unknown>, eventType: { name: string; category: WebhookEventCategory }): Promise<void>;
+  logSystemEvent(integrationId: string, data: Record<string, unknown>, eventType: { name: string; category: WebhookEventCategory }): Promise<void>;
+  
+  // Generic webhook activities
+  storeGenericWebhookData(integrationId: string, data: Record<string, unknown>, eventType: { name: string; category: WebhookEventCategory }): Promise<void>;
+  getCustomWebhookHandlers(integrationId: string, eventTypeName: string): Promise<unknown[]>;
+  executeCustomWebhookHandler(handler: unknown, data: Record<string, unknown>, eventType: { name: string; category: WebhookEventCategory }): Promise<void>;
+  logGenericWebhook(integrationId: string, data: Record<string, unknown>, eventType: { name: string; category: WebhookEventCategory }): Promise<void>;
+}
+
+// Activity options configuration
+const ACTIVITY_OPTIONS: ActivityOptions = {
+  startToCloseTimeout: createDuration.fromSeconds(300), // 5 minutes
+  heartbeatTimeout: createDuration.fromSeconds(30),
+  retryPolicy: {
+    maxAttempts: 5,
+    initialInterval: createDuration.fromSeconds(1),
+    maxInterval: createDuration.fromSeconds(30),
+    backoffCoefficient: 2,
+    nonRetryableErrorTypes: ['ValidationError', 'AuthenticationError']
+  }
+};
+
+/**
+ * Main webhook processing workflow
+ * Handles incoming webhooks with validation, transformation, and routing
+ */
+export async function webhookProcessingWorkflow(
+  config: WebhookProcessingConfig,
+  context: WorkflowContext
+): Promise<WebhookProcessingResult> {
+  const { eventId, integrationId, payload, headers, isRetry, retryCount = 0 } = config;
+  
+  console.log(`[WebhookProcessingWorkflow] Processing webhook event ${eventId} for integration ${integrationId}`);
+
+  // Create activity proxy with proper typing
+  const activities = createActivityProxy(context);
+
+  const processingSession: WebhookProcessingSession = {
+    id: generateUuid(),
+    eventId,
+    integrationId,
+    startTime: Date.now(),
+    status: 'processing',
+    isRetry,
+    retryCount
+  };
+
+  try {
+    // Start processing session
+    await activities.startWebhookProcessing(processingSession);
+
+    // Validate webhook payload
+    const validationResult = await activities.validateWebhookPayload(integrationId, payload, headers);
+    if (!validationResult.valid) {
+      throw new Error(`Webhook validation failed: ${validationResult.error}`);
+    }
+
+    // Check for duplicate webhook (idempotency)
+    const isDuplicate = await activities.checkWebhookDuplicate(integrationId, payload, headers);
+    if (isDuplicate) {
+      console.log(`[WebhookProcessingWorkflow] Duplicate webhook detected for event ${eventId}, skipping`);
+      await activities.markWebhookAsSkipped(eventId, 'duplicate');
+      return { success: true, eventType: 'duplicate' };
+    }
+
+    // Get integration configuration and data mappings
+    const [integration, dataMappings] = await Promise.all([
+      activities.getIntegrationConfig(integrationId),
+      activities.getDataMappings(integrationId)
+    ]);
+
+    if (!integration) {
+      throw new Error(`Integration ${integrationId} not found`);
+    }
+
+    // Transform webhook data according to mappings
+    const transformedData = await activities.transformWebhookData(payload, dataMappings, integration.dataSchema || {});
+
+    // Determine webhook event type and route accordingly
+    const eventType = await activities.determineWebhookEventType(integrationId, payload, headers);
+    
+    let processingResult: WebhookProcessingResult;
+    switch (eventType.category) {
+      case 'data_sync':
+        processingResult = await processDataSyncWebhook(integrationId, transformedData, eventType, activities, context);
+        break;
+      case 'notification':
+        processingResult = await processNotificationWebhook(integrationId, transformedData, eventType, activities);
+        break;
+      case 'status_update':
+        processingResult = await processStatusUpdateWebhook(integrationId, transformedData, eventType, activities);
+        break;
+      case 'system_event':
+        processingResult = await processSystemEventWebhook(integrationId, transformedData, eventType, activities);
+        break;
+      default:
+        processingResult = await processGenericWebhook(integrationId, transformedData, eventType, activities);
+    }
+
+    // Update processing session with results
+    processingSession.status = 'completed';
+    processingSession.endTime = Date.now();
+    processingSession.duration = processingSession.endTime - processingSession.startTime;
+    processingSession.result = processingResult;
+
+    await activities.completeWebhookProcessing(processingSession);
+
+    // Emit webhook processed event
+    await activities.emitWebhookEvent('processed', eventId, integrationId, {
+      eventType: eventType.name,
+      result: processingResult,
+      duration: processingSession.duration
+    });
+
+    console.log(`[WebhookProcessingWorkflow] Successfully processed webhook ${eventId}`);
+    return processingResult;
+
+  } catch (error) {
+    console.error(`[WebhookProcessingWorkflow] Failed to process webhook ${eventId}:`, error);
+
+    // Update processing session with error
+    processingSession.status = 'failed';
+    processingSession.endTime = Date.now();
+    processingSession.duration = processingSession.endTime - processingSession.startTime;
+    processingSession.error = error instanceof Error ? error.message : String(error);
+
+    await activities.failWebhookProcessing(processingSession);
+
+    // Emit webhook failed event
+    await activities.emitWebhookEvent('failed', eventId, integrationId, {
+      error: processingSession.error,
+      duration: processingSession.duration,
+      retryCount: processingSession.retryCount
+    });
+
+    // Determine if we should retry
+    if (shouldRetryWebhookProcessing(error, processingSession)) {
+      console.log(`[WebhookProcessingWorkflow] Scheduling retry for webhook ${eventId}`);
+      await activities.scheduleWebhookRetry(eventId, processingSession.error, calculateRetryDelay(processingSession.retryCount));
+    } else {
+      // Mark as permanently failed
+      await activities.markWebhookAsFailed(eventId, processingSession.error);
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * Create typed activity proxy
+ */
+function createActivityProxy(context: WorkflowContext): WebhookActivities {
+  // Mock implementation - in a real scenario this would create activity proxies
+  return {} as WebhookActivities;
+}
+
+/**
+ * Process data synchronization webhooks
+ */
+async function processDataSyncWebhook(
+  integrationId: string,
+  transformedData: Record<string, unknown>,
+  eventType: { name: string; category: WebhookEventCategory },
+  activities: WebhookActivities,
+  context: WorkflowContext
+): Promise<WebhookProcessingResult> {
+  console.log(`[WebhookProcessingWorkflow] Processing data sync webhook: ${eventType.name}`);
+
+  const result: WebhookProcessingResult = {
+    success: true,
+    eventType: eventType.name,
+    processedRecords: 0,
+    errors: []
+  };
+
+  try {
+    // Extract records from transformed data
+    const records = (transformedData.records as Record<string, unknown>[]) || [transformedData];
+
+    for (const record of records) {
+      try {
+        // Check rate limits before processing each record
+        const rateLimitResult = await activities.checkWebhookRateLimit(integrationId);
+        if (!rateLimitResult.allowed && rateLimitResult.retryAfter) {
+          await context.startTimer(createDuration.fromSeconds(rateLimitResult.retryAfter));
+        }
+
+        // Determine operation type (create, update, delete)
+        const operation = await activities.determineRecordOperation(integrationId, record, eventType);
+
+        let operationResult;
+        switch (operation.type) {
+          case 'create':
+            operationResult = await activities.createRecord(integrationId, record, operation.entityType);
+            break;
+          case 'update':
+            operationResult = await activities.updateRecord(integrationId, record, operation.entityType, operation.existingId!);
+            break;
+          case 'delete':
+            operationResult = await activities.deleteRecord(integrationId, operation.existingId!, operation.entityType);
+            break;
+          case 'upsert':
+            operationResult = await activities.upsertRecord(integrationId, record, operation.entityType);
+            break;
+        }
+
+        if (result.processedRecords !== undefined) {
+          result.processedRecords++;
+        }
+
+        // Log the operation for audit trail
+        await activities.logDataSyncOperation(integrationId, operation, operationResult);
+
+      } catch (recordError) {
+        console.error(`[WebhookProcessingWorkflow] Error processing record:`, recordError);
+        if (result.errors) {
+          result.errors.push({
+            code: 'RECORD_PROCESSING_ERROR',
+            message: recordError instanceof Error ? recordError.message : String(recordError),
+            record_id: (record.id as string) || 'unknown'
+          });
+        }
+      }
+    }
+
+    // Update integration last sync timestamp
+    await activities.updateLastWebhookTimestamp(integrationId, Date.now());
+
+    return result;
+
+  } catch (error) {
+    console.error(`[WebhookProcessingWorkflow] Data sync webhook processing failed:`, error);
+    result.success = false;
+    if (result.errors) {
+      result.errors.push({
+        code: 'DATA_SYNC_ERROR',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
+    return result;
+  }
+}
+
+/**
+ * Process notification webhooks
+ */
+async function processNotificationWebhook(
+  integrationId: string,
+  transformedData: Record<string, unknown>,
+  eventType: { name: string; category: WebhookEventCategory },
+  activities: WebhookActivities
+): Promise<WebhookProcessingResult> {
+  console.log(`[WebhookProcessingWorkflow] Processing notification webhook: ${eventType.name}`);
+
+  const result: WebhookProcessingResult = {
+    success: true,
+    eventType: eventType.name,
+    processedRecords: 0,
+    errors: []
+  };
+
+  try {
+    const notifications = (transformedData.notifications as Record<string, unknown>[]) || [transformedData];
+
+    for (const notification of notifications) {
+      try {
+        const targets = await activities.determineNotificationTargets(integrationId, notification, eventType);
+
+        for (const target of targets) {
+          const preferences = await activities.getNotificationPreferences(target.id, target.type);
+          
+          if (preferences.enabled && preferences.channels.includes(eventType.name)) {
+            await activities.sendNotification(target, notification, eventType, preferences);
+          }
+        }
+
+        await activities.logNotificationWebhook(integrationId, notification, targets);
+        
+        if (result.processedRecords !== undefined) {
+          result.processedRecords++;
+        }
+
+      } catch (notificationError) {
+        console.error(`[WebhookProcessingWorkflow] Error processing notification:`, notificationError);
+        if (result.errors) {
+          result.errors.push({
+            code: 'NOTIFICATION_ERROR',
+            message: notificationError instanceof Error ? notificationError.message : String(notificationError),
+            record_id: (notification.id as string) || 'unknown'
+          });
+        }
+      }
+    }
+
+    return result;
+
+  } catch (error) {
+    console.error(`[WebhookProcessingWorkflow] Notification webhook processing failed:`, error);
+    result.success = false;
+    if (result.errors) {
+      result.errors.push({
+        code: 'NOTIFICATION_PROCESSING_ERROR',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
+    return result;
+  }
+}
+
+/**
+ * Process status update webhooks
+ */
+async function processStatusUpdateWebhook(
+  integrationId: string,
+  transformedData: Record<string, unknown>,
+  eventType: { name: string; category: WebhookEventCategory },
+  activities: WebhookActivities
+): Promise<WebhookProcessingResult> {
+  console.log(`[WebhookProcessingWorkflow] Processing status update webhook: ${eventType.name}`);
+
+  const result: WebhookProcessingResult = {
+    success: true,
+    eventType: eventType.name,
+    processedRecords: 0,
+    errors: []
+  };
+
+  try {
+    const updates = (transformedData.updates as Record<string, unknown>[]) || [transformedData];
+
+    for (const update of updates) {
+      try {
+        await activities.applyStatusUpdate(integrationId, update, eventType);
+
+        if (update.affects_integration) {
+          await activities.checkIntegrationHealth(integrationId);
+        }
+
+        await activities.logStatusUpdate(integrationId, update, eventType);
+        
+        if (result.processedRecords !== undefined) {
+          result.processedRecords++;
+        }
+
+      } catch (updateError) {
+        console.error(`[WebhookProcessingWorkflow] Error processing status update:`, updateError);
+        if (result.errors) {
+          result.errors.push({
+            code: 'STATUS_UPDATE_ERROR',
+            message: updateError instanceof Error ? updateError.message : String(updateError),
+            record_id: (update.id as string) || 'unknown'
+          });
+        }
+      }
+    }
+
+    return result;
+
+  } catch (error) {
+    console.error(`[WebhookProcessingWorkflow] Status update webhook processing failed:`, error);
+    result.success = false;
+    if (result.errors) {
+      result.errors.push({
+        code: 'STATUS_UPDATE_PROCESSING_ERROR',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
+    return result;
+  }
+}
+
+/**
+ * Process system event webhooks
+ */
+async function processSystemEventWebhook(
+  integrationId: string,
+  transformedData: Record<string, unknown>,
+  eventType: { name: string; category: WebhookEventCategory },
+  activities: WebhookActivities
+): Promise<WebhookProcessingResult> {
+  console.log(`[WebhookProcessingWorkflow] Processing system event webhook: ${eventType.name}`);
+
+  const result: WebhookProcessingResult = {
+    success: true,
+    eventType: eventType.name,
+    processedRecords: 1,
+    errors: []
+  };
+
+  try {
+    switch (eventType.name) {
+      case 'auth_revoked':
+        await activities.handleAuthRevoked(integrationId, transformedData);
+        break;
+      case 'permission_changed':
+        await activities.handlePermissionChanged(integrationId, transformedData);
+        break;
+      case 'rate_limit_changed':
+        await activities.handleRateLimitChanged(integrationId, transformedData);
+        break;
+      case 'webhook_test':
+        await activities.handleWebhookTest(integrationId, transformedData);
+        break;
+      default:
+        await activities.handleGenericSystemEvent(integrationId, transformedData, eventType);
+    }
+
+    await activities.logSystemEvent(integrationId, transformedData, eventType);
+
+    return result;
+
+  } catch (error) {
+    console.error(`[WebhookProcessingWorkflow] System event webhook processing failed:`, error);
+    result.success = false;
+    if (result.errors) {
+      result.errors.push({
+        code: 'SYSTEM_EVENT_ERROR',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
+    return result;
+  }
+}
+
+/**
+ * Process generic webhooks
+ */
+async function processGenericWebhook(
+  integrationId: string,
+  transformedData: Record<string, unknown>,
+  eventType: { name: string; category: WebhookEventCategory },
+  activities: WebhookActivities
+): Promise<WebhookProcessingResult> {
+  console.log(`[WebhookProcessingWorkflow] Processing generic webhook: ${eventType.name}`);
+
+  const result: WebhookProcessingResult = {
+    success: true,
+    eventType: eventType.name,
+    processedRecords: 1,
+    errors: []
+  };
+
+  try {
+    await activities.storeGenericWebhookData(integrationId, transformedData, eventType);
+
+    const customHandlers = await activities.getCustomWebhookHandlers(integrationId, eventType.name);
+    
+    for (const handler of customHandlers) {
+      try {
+        await activities.executeCustomWebhookHandler(handler, transformedData, eventType);
+      } catch (handlerError) {
+        console.error(`[WebhookProcessingWorkflow] Custom handler error:`, handlerError);
+        // Don't fail the entire webhook for custom handler errors
+        if (result.errors) {
+          result.errors.push({
+            code: 'CUSTOM_HANDLER_ERROR',
+            message: handlerError instanceof Error ? handlerError.message : String(handlerError)
+          });
+        }
+      }
+    }
+
+    await activities.logGenericWebhook(integrationId, transformedData, eventType);
+
+    return result;
+
+  } catch (error) {
+    console.error(`[WebhookProcessingWorkflow] Generic webhook processing failed:`, error);
+    result.success = false;
+    if (result.errors) {
+      result.errors.push({
+        code: 'GENERIC_WEBHOOK_ERROR',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
+    return result;
+  }
+}
+
+/**
+ * Determine if webhook processing should be retried
+ */
+function shouldRetryWebhookProcessing(error: unknown, processingSession: WebhookProcessingSession): boolean {
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  const errorName = error instanceof Error ? error.name : '';
+
+  // Don't retry validation errors
+  if (errorName === 'ValidationError') {
+    return false;
+  }
+
+  // Don't retry authentication errors
+  if (errorName === 'AuthenticationError' || errorMessage.includes('unauthorized')) {
+    return false;
+  }
+
+  // Don't retry if we've already retried too many times
+  if (processingSession.retryCount >= 5) {
+    return false;
+  }
+
+  // Retry for network errors, temporary failures, and rate limiting
+  return true;
+}
+
+/**
+ * Calculate retry delay with exponential backoff
+ */
+function calculateRetryDelay(retryCount: number): number {
+  const baseDelay = 1000; // 1 second
+  const maxDelay = 300000; // 5 minutes
+  
+  const delay = Math.min(baseDelay * Math.pow(2, retryCount), maxDelay);
+  
+  // Add jitter to avoid thundering herd
+  const jitter = Math.random() * 0.1 * delay;
+  
+  return delay + jitter;
+}
+
+/**
+ * Generate UUID v4
+ */
+function generateUuid(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.random() * 16 | 0;
+    const v = c === 'x' ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+
+export default webhookProcessingWorkflow;
+
+// Export workflow metadata for registration
+export const webhookProcessingWorkflowMetadata = {
+  name: 'webhook-processing-workflow',
+  taskQueue: 'webhook-processing',
+  timeouts: {
+    execution: createDuration.fromMinutes(30),
+    run: createDuration.fromMinutes(15)
+  }
+};

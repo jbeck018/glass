@@ -4,8 +4,8 @@ import { useDirectIPC } from './useIPC';
 
 // Temporary types until proper types are set up
 type IPCChannelName = string;
-type IPCChannelArgs<T> = any[];
-type IPCChannelReturn<T> = any;
+type IPCChannelArgs<_T = unknown> = unknown[];
+type IPCChannelReturn<_T = unknown> = unknown;
 
 /**
  * Hook for IPC mutations with automatic query invalidation
@@ -51,7 +51,7 @@ export function useIPCMutation<T extends IPCChannelName>(
  * Authentication mutations
  */
 export function useStartFirebaseAuth(
-  options?: Omit<UseMutationOptions<any, Error, void>, 'mutationFn'>
+  options?: Omit<UseMutationOptions<void, Error, void>, 'mutationFn'>
 ) {
   const api = useDirectIPC();
   const queryClient = useQueryClient();

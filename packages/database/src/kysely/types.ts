@@ -29,6 +29,8 @@ import type {
   IntegrationDataMapping, NewIntegrationDataMapping, IntegrationDataMappingUpdate,
   IntegrationAuditLog, NewIntegrationAuditLog,
   IntegrationRateLimit, NewIntegrationRateLimit, IntegrationRateLimitUpdate,
+  AIProvider, NewAIProvider, AIProviderUpdate,
+  ProviderUsageLog, NewProviderUsageLog, ProviderUsageLogUpdate,
   SchemaMigration, NewSchemaMigration,
   SyncState, TeamRole, SessionType, UserStatus, TeamStatus
 } from '@mindstream/types';
@@ -53,8 +55,6 @@ import type {
   ExpressionBuilder,
   OrderByExpression,
   SelectExpression,
-  WhereInterface,
-  JoinInterface,
   Compilable,
 } from 'kysely';
 
@@ -79,8 +79,6 @@ export type {
   ExpressionBuilder,
   OrderByExpression,
   SelectExpression,
-  WhereInterface,
-  JoinInterface,
   Compilable,
 };
 
@@ -131,6 +129,7 @@ export type InsertQuery<T extends keyof KyselyDatabase> = InsertQueryBuilder<
 export type UpdateQuery<T extends keyof KyselyDatabase> = UpdateQueryBuilder<
   KyselyDatabase,
   T,
+  T,
   KyselyDatabase[T]
 >;
 
@@ -139,7 +138,8 @@ export type UpdateQuery<T extends keyof KyselyDatabase> = UpdateQueryBuilder<
  */
 export type DeleteQuery<T extends keyof KyselyDatabase> = DeleteQueryBuilder<
   KyselyDatabase,
-  T
+  T,
+  KyselyDatabase[T]
 >;
 
 // =============================================================================

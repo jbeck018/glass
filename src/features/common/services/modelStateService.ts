@@ -2,7 +2,7 @@ import { EventEmitter } from 'events';
 import Store from 'electron-store';
 
 const { PROVIDERS, getProviderClass } = require('../ai/factory');
-const encryptionService = require('./encryptionService');
+const encryptionService = require('./encryptionService').default;
 const providerSettingsRepository = require('../repositories/providerSettings');
 const authService = require('./authService').default;
 const ollamaModelRepository = require('../repositories/ollamaModel');
@@ -102,6 +102,22 @@ interface UserModelSelections {
 }
 
 /**
+ * SQL query result interface
+ */
+interface SQLQueryResult {
+  uid: string;
+  llm_model?: string;
+  stt_model?: string;
+}
+
+/**
+ * Database table existence check result
+ */
+interface TableExistenceResult {
+  name: string;
+}
+
+/**
  * LocalAI state change information
  */
 interface LocalAIState {
@@ -163,12 +179,12 @@ class ModelStateService extends EventEmitter {
     
     // Migrate from user_model_selections table
     try {
-      const sqliteClient = require('./sqliteClient');
+      const sqliteClient = require('./sqliteClient').default;
       const db = sqliteClient.getDb();
-      const tableExists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='user_model_selections'").get();
+      const tableExists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='user_model_selections'").get() as TableExistenceResult | undefined;
       
       if (tableExists) {
-        const selections: UserModelSelections = db.prepare('SELECT * FROM user_model_selections WHERE uid = ?').get(userId);
+        const selections = db.prepare('SELECT * FROM user_model_selections WHERE uid = ?').get(userId) as UserModelSelections | undefined;
         if (selections) {
           console.log('[ModelStateService] Migrating from user_model_selections table...');
           if (selections.llm_model) {
@@ -193,7 +209,7 @@ class ModelStateService extends EventEmitter {
 
     // Migrate from electron-store
     try {
-      const legacyData: LegacyUserData = this.store.get(`users.${userId}`);
+      const legacyData = this.store.get(`users.${userId}`) as LegacyUserData | undefined;
       if (legacyData && legacyData.apiKeys) {
         console.log('[ModelStateService] Migrating from electron-store...');
         for (const [provider, apiKey] of Object.entries(legacyData.apiKeys)) {
@@ -272,7 +288,7 @@ class ModelStateService extends EventEmitter {
 
       if (currentModelId && !forceReselection) {
         const provider = this.getProviderForModel(currentModelId, type);
-        const apiKey = apiKeys[provider];
+        const apiKey = provider ? apiKeys[provider] : null;
         if (provider && apiKey) {
           isCurrentModelValid = true;
         }
@@ -326,8 +342,8 @@ class ModelStateService extends EventEmitter {
     } else {
       // On logout, only switch models if currently using openai-glass
       const selected = await this.getSelectedModels();
-      const llmProvider = this.getProviderForModel(selected.llm, 'llm');
-      const sttProvider = this.getProviderForModel(selected.stt, 'stt');
+      const llmProvider = selected.llm ? this.getProviderForModel(selected.llm, 'llm') : null;
+      const sttProvider = selected.stt ? this.getProviderForModel(selected.stt, 'stt') : null;
       
       const typesToReselect: ModelType[] = [];
       if (llmProvider === 'openai-glass') typesToReselect.push('llm');
@@ -616,4 +632,6 @@ class ModelStateService extends EventEmitter {
 }
 
 const modelStateService = new ModelStateService();
+
 export default modelStateService;
+module.exports = modelStateService;

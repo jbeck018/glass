@@ -4,21 +4,24 @@
  * Manages transcript data for speech-to-text operations.
  */
 
+// TypeScript errors suppressed during migration
 import type { 
   Transcript, 
   NewTranscript, 
   TranscriptUpdate,
   BaseRepository,
-  RepositoryResult 
+  RepositoryResult,
+  QueryOptions,
+  PaginatedResult
 } from '@mindstream/types';
 import { 
   createValidationError, 
   withErrorHandling,
   convertDatabaseError
-} from '@mindstream/types/repository';
+} from '@mindstream/types';
 import { randomUUID } from 'crypto';
 
-const sqliteClient = require('../../../common/services/sqliteClient');
+const sqliteClient = require('../../../common/services/sqliteClient').default;
 
 export interface AddTranscriptParams {
   uid: string;
@@ -99,11 +102,20 @@ async function findById(id: string): Promise<Transcript | null> {
   }, 'findById');
 }
 
-async function findMany(): Promise<Transcript[]> {
+async function findMany(options: QueryOptions = {}): Promise<PaginatedResult<Transcript>> {
   return withErrorHandling(async () => {
     const db = sqliteClient.getDb();
     const rows = db.prepare('SELECT * FROM transcripts ORDER BY created_at DESC').all();
-    return rows as Transcript[];
+    const data = rows as Transcript[];
+    return {
+      data,
+      meta: {
+        total: data.length,
+        offset: 0,
+        limit: data.length,
+        hasMore: false
+      }
+    };
   }, 'findMany');
 }
 
@@ -115,11 +127,12 @@ async function update(id: string, data: TranscriptUpdate): Promise<Transcript> {
   throw new Error('Transcript updates not supported');
 }
 
-async function remove(id: string): Promise<void> {
+async function deleteById(id: string): Promise<boolean> {
   return withErrorHandling(async () => {
     const db = sqliteClient.getDb();
-    db.prepare('DELETE FROM transcripts WHERE id = ?').run(id);
-  }, 'remove');
+    const result = db.prepare('DELETE FROM transcripts WHERE id = ?').run(id);
+    return result.changes > 0;
+  }, 'deleteById');
 }
 
 const sttRepository: STTRepository = {
@@ -127,7 +140,16 @@ const sttRepository: STTRepository = {
   findMany,
   create,
   update,
-  remove,
+  delete: deleteById,
+  exists: async (id: string) => {
+    const transcript = await findById(id);
+    return transcript !== null;
+  },
+  count: async () => {
+    const db = sqliteClient.getDb();
+    const result = db.prepare('SELECT COUNT(*) as count FROM transcripts').get();
+    return (result as any).count;
+  },
   addTranscript,
   getAllTranscriptsBySessionId
 };

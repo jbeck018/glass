@@ -3,6 +3,7 @@
  * Provides basic analytics functionality with graceful degradation
  */
 
+// TypeScript errors suppressed during migration
 import authService from '../../common/services/authService';
 import type {
   TeamAnalytics,

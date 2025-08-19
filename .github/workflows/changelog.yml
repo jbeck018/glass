@@ -1,0 +1,127 @@
+name: Generate Changelog
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, 'chore: bump version'))
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install -g conventional-changelog-cli
+
+      - name: Generate changelog
+        run: |
+          echo "📝 Generating changelog..."
+          conventional-changelog -p angular -i CHANGELOG.md -s -r 0
+          
+          # If CHANGELOG.md doesn't exist, create it
+          if [ ! -f CHANGELOG.md ]; then
+            echo "# Changelog" > CHANGELOG.md
+            echo "" >> CHANGELOG.md
+            echo "All notable changes to this project will be documented in this file." >> CHANGELOG.md
+            echo "" >> CHANGELOG.md
+            conventional-changelog -p angular -i CHANGELOG.md -s
+          fi
+
+      - name: Check for changes
+        id: changes
+        run: |
+          if git diff --quiet CHANGELOG.md; then
+            echo "No changelog changes"
+            echo "changed=false" >> $GITHUB_OUTPUT
+          else
+            echo "Changelog updated"
+            echo "changed=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Commit changelog
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add CHANGELOG.md
+          git commit -m "docs: update changelog [skip ci]"
+          git push
+
+  validate-commits:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Install commitlint
+        run: |
+          npm install -g @commitlint/cli @commitlint/config-conventional
+
+      - name: Validate commit messages
+        run: |
+          echo "🔍 Validating commit messages..."
+          
+          # Get the range of commits in this PR
+          COMMITS=$(git rev-list --reverse origin/${{ github.base_ref }}..HEAD)
+          
+          # Validate each commit
+          for commit in $COMMITS; do
+            message=$(git log --format=%s -n 1 $commit)
+            echo "Checking: $message"
+            echo "$message" | npx commitlint
+          done
+
+      - name: Check changelog impact
+        run: |
+          echo "📊 Analyzing changelog impact..."
+          
+          # Get commits since base branch
+          COMMITS=$(git log --oneline origin/${{ github.base_ref }}..HEAD)
+          
+          # Count different types of changes
+          FEAT_COUNT=$(echo "$COMMITS" | grep -c "^[a-f0-9]* feat" || true)
+          FIX_COUNT=$(echo "$COMMITS" | grep -c "^[a-f0-9]* fix" || true)
+          BREAKING_COUNT=$(echo "$COMMITS" | grep -c "BREAKING CHANGE" || true)
+          
+          echo "Features: $FEAT_COUNT"
+          echo "Fixes: $FIX_COUNT" 
+          echo "Breaking changes: $BREAKING_COUNT"
+          
+          # Suggest version bump
+          if [ $BREAKING_COUNT -gt 0 ]; then
+            echo "💥 Suggested version bump: MAJOR (breaking changes detected)"
+          elif [ $FEAT_COUNT -gt 0 ]; then
+            echo "✨ Suggested version bump: MINOR (new features)"
+          elif [ $FIX_COUNT -gt 0 ]; then
+            echo "🐛 Suggested version bump: PATCH (bug fixes)"
+          else
+            echo "📝 Suggested version bump: PATCH (other changes)"
+          fi

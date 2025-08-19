@@ -9,7 +9,7 @@ import type {
   CollaborationSessionUpdate 
 } from '@mindstream/types';
 
-const TrailBaseRepository = require('../../common/repositories/trailbase/baseRepository');
+const TrailBaseRepository = require('../../common/repositories/trailbase/baseRepository').default;
 
 interface SessionData {
   title?: string;

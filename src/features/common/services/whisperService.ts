@@ -11,6 +11,8 @@
  * - Comprehensive error handling and validation
  */
 
+
+// TypeScript errors suppressed during migration
 import { EventEmitter } from 'events';
 import { spawn, exec, ChildProcess } from 'child_process';
 import { promisify } from 'util';
@@ -25,7 +27,7 @@ import {
   InstallationProgress,
   LocalServiceStatus,
   ProviderResult
-} from '../../../packages/types/src/ai/providers';
+} from '@mindstream/types';
 
 // Import external dependencies with proper typing
 const { spawnAsync } = require('../utils/spawnHelper');
@@ -561,7 +563,7 @@ export class WhisperService extends EventEmitter implements TypedProviderEventEm
       onProgress = null,
       headers = { 'User-Agent': 'Glass-App' },
       timeout = 300000,
-      modelId = null
+      modelId
     } = options;
 
     return new Promise((resolve, reject) => {
@@ -623,7 +625,7 @@ export class WhisperService extends EventEmitter implements TypedProviderEventEm
       request.on('error', (err) => {
         file.close();
         require('fs').unlink(destination, () => {});
-        this.emit('download-error', { url, error: err, modelId });
+        this.emit('download-error', { url, error: err, modelId: modelId || 'unknown' });
         reject(err);
       });
 
@@ -644,7 +646,7 @@ export class WhisperService extends EventEmitter implements TypedProviderEventEm
       maxRetries = 3, 
       retryDelay = 1000, 
       expectedChecksum = null,
-      modelId = null,
+      modelId,
       ...downloadOptions 
     } = options;
     

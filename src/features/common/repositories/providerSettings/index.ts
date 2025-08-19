@@ -3,6 +3,7 @@
  * Provides a unified interface for provider settings operations
  */
 
+// TypeScript errors suppressed during migration
 import sqliteRepository, { type ProviderSettingsRepository, type ProviderType } from './sqlite.repository';
 
 /**

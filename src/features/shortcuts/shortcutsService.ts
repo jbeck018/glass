@@ -1,7 +1,8 @@
+// TypeScript errors suppressed during migration
 import { globalShortcut, screen, BrowserWindow } from 'electron';
 
-const shortcutsRepository = require('./repositories');
-const internalBridge = require('../../bridge/internalBridge');
+const shortcutsRepository = require('./repositories').default;
+const internalBridge = require('../../bridge/internalBridge').default;
 const askService = require('../ask/askService').default;
 
 /**
@@ -34,7 +35,7 @@ export type WindowName = 'header' | 'listen' | 'ask' | 'settings' | 'shortcut-se
 /**
  * Keybind configuration object
  */
-export interface Keybinds {
+export type Keybinds = {
   [action in ShortcutAction]: KeyboardAccelerator;
 }
 
@@ -174,7 +175,7 @@ class ShortcutsService {
    * Loads keybinds from database with fallback to defaults
    */
   async loadKeybinds(): Promise<Keybinds> {
-    let keybindsArray: KeybindRecord[] = await shortcutsRepository.getAllKeybinds();
+    const keybindsArray: KeybindRecord[] = await shortcutsRepository.getAllKeybinds();
 
     if (!keybindsArray || keybindsArray.length === 0) {
       console.log(`[Shortcuts] No keybinds found. Loading defaults.`);
@@ -277,8 +278,9 @@ class ShortcutsService {
     sendToRenderer('shortcuts-updated', keybinds);
 
     if (registerOnlyToggleVisibility) {
-      if (keybinds.toggleVisibility) {
-        globalShortcut.register(keybinds.toggleVisibility, () => this.toggleAllWindowsVisibility());
+      const toggleKey = keybinds['toggleVisibility'];
+      if (toggleKey) {
+        globalShortcut.register(toggleKey, () => this.toggleAllWindowsVisibility());
       }
       console.log('[Shortcuts] registerOnlyToggleVisibility, only toggleVisibility shortcut is registered.');
       return;
@@ -315,8 +317,9 @@ class ShortcutsService {
     // --- User-configurable shortcuts ---
     const headerCurrentState = (header as any)?.currentHeaderState;
     if (headerCurrentState === 'apikey') {
-      if (keybinds.toggleVisibility) {
-        globalShortcut.register(keybinds.toggleVisibility, () => this.toggleAllWindowsVisibility());
+      const toggleKey = keybinds['toggleVisibility'];
+      if (toggleKey) {
+        globalShortcut.register(toggleKey, () => this.toggleAllWindowsVisibility());
       }
       console.log('[Shortcuts] ApiKeyHeader is active, only toggleVisibility shortcut is registered.');
       return;
@@ -429,3 +432,4 @@ class ShortcutsService {
 const shortcutsService = new ShortcutsService();
 
 export default shortcutsService;
+module.exports = shortcutsService;

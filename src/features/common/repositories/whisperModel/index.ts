@@ -5,22 +5,25 @@
  * This repository extends the base model repository functionality.
  */
 
+// TypeScript errors suppressed during migration
 import type { 
   WhisperModel, 
   NewWhisperModel, 
   WhisperModelUpdate,
   BaseRepository,
-  RepositoryResult 
+  RepositoryResult,
+  QueryOptions,
+  PaginatedResult
 } from '@mindstream/types';
 import { 
   createNotFoundError, 
   createValidationError, 
   withErrorHandling,
   convertDatabaseError
-} from '@mindstream/types/repository';
+} from '@mindstream/types';
 import { randomUUID } from 'crypto';
 
-const sqliteClient = require('../../services/sqliteClient');
+const sqliteClient = require('../../services/sqliteClient').default;
 
 /**
  * Available model information interface
@@ -207,8 +210,17 @@ async function findById(id: string): Promise<WhisperModel | null> {
   }, 'findById');
 }
 
-async function findMany(): Promise<WhisperModel[]> {
-  return getAll();
+async function findMany(options: QueryOptions = {}): Promise<PaginatedResult<WhisperModel>> {
+  const data = await getAll();
+  return {
+    data,
+    meta: {
+      total: data.length,
+      offset: 0,
+      limit: data.length,
+      hasMore: false
+    }
+  };
 }
 
 async function create(data: NewWhisperModel): Promise<WhisperModel> {
@@ -295,7 +307,7 @@ async function update(id: string, data: WhisperModelUpdate): Promise<WhisperMode
   }, 'update');
 }
 
-async function remove(id: string): Promise<void> {
+async function remove(id: string): Promise<boolean> {
   if (!id || typeof id !== 'string') {
     throw createValidationError('Model ID is required and must be a string', 'id', id);
   }
@@ -305,10 +317,7 @@ async function remove(id: string): Promise<void> {
     const query = 'DELETE FROM whisper_models WHERE id = ?';
     
     const result = db.prepare(query).run(id);
-    
-    if (result.changes === 0) {
-      throw createNotFoundError('WhisperModel', id);
-    }
+    return result.changes > 0;
   }, 'remove');
 }
 
@@ -320,8 +329,8 @@ function convertRowToModel(row: any): WhisperModel {
     id: row.id,
     name: row.name,
     size: row.size,
-    installed: Boolean(row.installed),
-    installing: Boolean(row.installing)
+    installed: row.installed ? 1 : 0,
+    installing: row.installing ? 1 : 0
   };
 }
 
@@ -332,7 +341,9 @@ const whisperModelRepository: WhisperModelRepository = {
   findMany,
   create,
   update,
-  remove,
+  delete: remove,
+  exists: async (id: string) => (await findById(id)) !== null,
+  count: async () => (await getAll()).length,
   
   // Whisper-specific methods
   initializeModels,

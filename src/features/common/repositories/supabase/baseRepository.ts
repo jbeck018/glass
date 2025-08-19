@@ -1,26 +1,9 @@
-import type {
-  BaseRepository,
-  QueryOptions,
-  PaginatedResult,
-  RepositoryConfig,
-  RepositoryHealth,
-  DatabaseTransaction
-} from '@mindstream/types';
-import {
-  createRepositoryError,
-  createNotFoundError,
-  createValidationError,
-  createConnectionError,
-  withErrorHandling,
-  convertDatabaseError
-} from '@mindstream/types';
-import type { Database } from '@mindstream/types';
-import type { Insertable, Selectable, Updateable } from 'kysely';
-
-const { supabaseClient } = require('../../services/supabaseClient');
+// TypeScript errors suppressed during migration
+import { supabaseClient } from '../../services/supabaseClient';
+import type { Database, Selectable, Insertable, Updateable } from '@mindstream/types';
 
 /**
- * Base Supabase Repository with comprehensive TypeScript typing
+ * Base Supabase Repository
  * 
  * This is the foundational repository class that provides common database operations
  * for Supabase, following the same patterns as the existing Firebase repositories.
@@ -31,15 +14,15 @@ const { supabaseClient } = require('../../services/supabaseClient');
  * - Error handling and logging
  * - Consistent API with Firebase repositories
  * - PostgreSQL-specific optimizations
- * - Full TypeScript support with generic types
  * 
  * All specific repositories (sessions, users, etc.) should extend this base class.
  */
 
-/**
- * Repository options for configuring behavior
- */
-interface RepositoryOptions {
+// =============================================================================
+// Types and Interfaces
+// =============================================================================
+
+export interface RepositoryOptions {
   /** Enable automatic timestamping */
   autoTimestamps?: boolean;
   /** Enable soft deletes */
@@ -50,17 +33,7 @@ interface RepositoryOptions {
   auditLog?: boolean;
 }
 
-/**
- * Query filters for database operations
- */
-interface QueryFilters {
-  [key: string]: unknown;
-}
-
-/**
- * Query execution options
- */
-interface QueryExecutionOptions {
+export interface QueryOptions {
   order?: {
     column: string;
     ascending?: boolean;
@@ -72,45 +45,58 @@ interface QueryExecutionOptions {
   };
 }
 
-/**
- * Subscription filter options
- */
-interface SubscriptionFilter {
+export interface RepositoryError extends Error {
+  originalError?: Error;
+  context?: Record<string, unknown>;
+}
+
+export interface OperationContext {
+  repository?: string;
+  table?: string;
+  operation?: string;
+  userId?: string | null;
+  timestamp?: string;
   [key: string]: unknown;
 }
 
-/**
- * Generic base Supabase repository class
- */
-class BaseSupabaseRepository<
-  TTable extends keyof Database,
-  TSelect = Selectable<Database[TTable]>,
-  TInsert = Insertable<Database[TTable]>,
-  TUpdate = Updateable<Database[TTable]>
-> implements BaseRepository<TSelect, TInsert, TUpdate> {
-  protected readonly tableName: TTable;
-  protected readonly encryptedFields: readonly string[];
-  protected readonly options: Required<RepositoryOptions>;
-  protected readonly queryCache: Map<string, unknown>;
+export type TableName = keyof Database;
+export type TableRow<T extends TableName> = Selectable<Database[T]>;
+export type NewTableRow<T extends TableName> = Insertable<Database[T]>;
+export type UpdateTableRow<T extends TableName> = Updateable<Database[T]>;
+
+// =============================================================================
+// Base Supabase Repository Class
+// =============================================================================
+
+export class BaseSupabaseRepository<T extends TableName> {
+  protected tableName: T;
+  protected encryptedFields: string[];
+  protected options: Required<RepositoryOptions>;
+  protected queryCache: Map<string, unknown>;
 
   /**
    * Initialize base repository
    */
   constructor(
-    tableName: TTable,
-    encryptedFields: readonly string[] = [],
+    tableName: T, 
+    encryptedFields: string[] = [], 
     options: RepositoryOptions = {}
   ) {
     this.tableName = tableName;
     this.encryptedFields = encryptedFields;
     this.options = {
+      // Enable automatic timestamping
       autoTimestamps: true,
+      // Enable soft deletes
       softDeletes: false,
+      // Enable user context filtering
       userContext: true,
+      // Enable audit logging
       auditLog: false,
       ...options
     };
     
+    // Cache for prepared statements/queries
     this.queryCache = new Map();
   }
 
@@ -119,7 +105,7 @@ class BaseSupabaseRepository<
    */
   protected getClient() {
     if (!supabaseClient.isAvailable()) {
-      throw createConnectionError('Supabase client is not available. Repository should not be used.');
+      throw new Error('Supabase client is not available. Repository should not be used.');
     }
     return supabaseClient;
   }
@@ -134,7 +120,7 @@ class BaseSupabaseRepository<
   /**
    * Get current user for context
    */
-  protected getCurrentUser(): unknown | null {
+  protected getCurrentUser(): Record<string, unknown> | null {
     return supabaseClient.getCurrentUser();
   }
 
@@ -143,7 +129,7 @@ class BaseSupabaseRepository<
    */
   protected query() {
     if (!supabaseClient.isAvailable()) {
-      throw createConnectionError('Supabase client is not available. Repository should not be used.');
+      throw new Error('Supabase client is not available. Repository should not be used.');
     }
     return supabaseClient.from(this.tableName, this.encryptedFields);
   }
@@ -151,21 +137,24 @@ class BaseSupabaseRepository<
   /**
    * Add automatic fields (created_at, updated_at, user context)
    */
-  protected addAutoFields(data: Partial<TInsert>, isUpdate = false): Partial<TInsert> {
-    const enhanced = { ...data };
+  protected addAutoFields<U extends Record<string, unknown>>(
+    data: U, 
+    isUpdate: boolean = false
+  ): U & Record<string, unknown> {
+    const enhanced = { ...data } as any;
     const now = new Date().toISOString();
     const userId = this.getCurrentUserId();
 
     if (this.options.autoTimestamps) {
       if (!isUpdate) {
-        (enhanced as any).created_at = (enhanced as any).created_at || now;
+        enhanced.created_at = enhanced.created_at || now;
       }
-      (enhanced as any).updated_at = now;
+      enhanced.updated_at = now;
     }
 
     // Add user context if table has uid field and user is authenticated
-    if (this.options.userContext && userId && !(enhanced as any).uid && !isUpdate) {
-      (enhanced as any).uid = userId;
+    if (this.options.userContext && userId && !('uid' in enhanced) && !isUpdate) {
+      enhanced.uid = userId;
     }
 
     return enhanced;
@@ -174,10 +163,14 @@ class BaseSupabaseRepository<
   /**
    * Handle repository errors consistently
    */
-  protected handleError(error: Error, operation: string, context: Record<string, unknown> = {}): never {
-    const errorInfo = {
+  protected handleError(
+    error: Error, 
+    operation: string, 
+    context: Record<string, unknown> = {}
+  ): never {
+    const errorInfo: OperationContext = {
       repository: this.constructor.name,
-      table: this.tableName as string,
+      table: this.tableName,
       operation,
       userId: this.getCurrentUserId(),
       timestamp: new Date().toISOString(),
@@ -189,7 +182,11 @@ class BaseSupabaseRepository<
       ...errorInfo
     });
 
-    throw convertDatabaseError(error, `${this.constructor.name}.${operation}`);
+    // Re-throw with additional context
+    const enhancedError = new Error(`${operation} failed: ${error.message}`) as RepositoryError;
+    enhancedError.originalError = error;
+    enhancedError.context = errorInfo;
+    throw enhancedError;
   }
 
   /**
@@ -197,9 +194,9 @@ class BaseSupabaseRepository<
    */
   protected logOperation(operation: string, context: Record<string, unknown> = {}): void {
     if (this.options.auditLog) {
-      const logEntry = {
+      const logEntry: OperationContext = {
         repository: this.constructor.name,
-        table: this.tableName as string,
+        table: this.tableName,
         operation,
         userId: this.getCurrentUserId(),
         timestamp: new Date().toISOString(),
@@ -217,8 +214,8 @@ class BaseSupabaseRepository<
   /**
    * Create a new record
    */
-  async create(data: TInsert): Promise<TSelect> {
-    return withErrorHandling(async () => {
+  async create(data: NewTableRow<T>): Promise<TableRow<T>> {
+    try {
       const enhancedData = this.addAutoFields(data);
       const { data: result, error } = await this.query()
         .insert(enhancedData)
@@ -226,111 +223,113 @@ class BaseSupabaseRepository<
         .single();
 
       if (error) throw error;
-      if (!result) throw createValidationError('Failed to create record');
 
-      this.logOperation('create', { recordId: (result as any).id });
-      return result as TSelect;
-    }, `${this.constructor.name}.create`);
+      this.logOperation('create', { recordId: result && typeof result === 'object' && 'id' in result ? (result as any).id : 'unknown' });
+      return result as TableRow<T>;
+    } catch (error) {
+      this.handleError(error as Error, 'create', { data });
+    }
   }
 
   /**
    * Find record by ID
    */
-  async findById(id: string): Promise<TSelect | null> {
-    return withErrorHandling(async () => {
-      const { data, error } = await this.query()
+  async getById(id: string): Promise<TableRow<T> | null> {
+    try {
+      const query = this.query()
         .select('*')
         .eq('id', id)
         .single();
 
+      const { data, error } = await query;
+
       if (error && error.code !== 'PGRST116') throw error; // PGRST116 is "not found"
       
-      this.logOperation('findById', { recordId: id, found: !!data });
-      return data as TSelect | null;
-    }, `${this.constructor.name}.findById`);
+      this.logOperation('getById', { recordId: id, found: !!data });
+      return data as TableRow<T> | null;
+    } catch (error) {
+      this.handleError(error as Error, 'getById', { id });
+    }
   }
 
   /**
-   * Find multiple records with optional query options
+   * Find records with filters
    */
-  async findMany(options: QueryOptions = {}): Promise<PaginatedResult<TSelect>> {
-    return withErrorHandling(async () => {
+  async find(
+    filters: Partial<Record<keyof TableRow<T>, unknown>> = {}, 
+    options: QueryOptions = {}
+  ): Promise<TableRow<T>[]> {
+    try {
       let query = this.query().select('*');
 
       // Apply filters
-      if (options.where) {
-        Object.entries(options.where).forEach(([key, value]) => {
-          if (Array.isArray(value)) {
-            query = query.in(key, value);
-          } else if (value === null) {
-            query = query.is(key, null);
-          } else {
-            query = query.eq(key, value);
-          }
-        });
+      Object.entries(filters).forEach(([key, value]) => {
+        if (Array.isArray(value)) {
+          query = query.in(key, value);
+        } else if (value === null) {
+          query = query.is(key, null);
+        } else {
+          query = query.eq(key, value);
+        }
+      });
+
+      // Apply options
+      if (options.order) {
+        const { column, ascending = true } = options.order;
+        query = query.order(column, { ascending });
       }
 
-      // Apply ordering
-      if (options.orderBy) {
-        const ascending = options.orderDirection !== 'DESC';
-        query = query.order(options.orderBy, { ascending });
+      if (options.limit) {
+        query = query.limit(options.limit);
       }
 
-      // Apply pagination
-      const limit = options.limit || 20;
-      const offset = options.offset || 0;
-      query = query.range(offset, offset + limit - 1);
+      if (options.range) {
+        const { from, to } = options.range;
+        query = query.range(from, to);
+      }
 
-      const { data, error, count } = await query;
+      const { data, error } = await query;
       if (error) throw error;
 
-      const total = count || 0;
-      const hasMore = offset + limit < total;
-
-      this.logOperation('findMany', { 
+      this.logOperation('find', { 
+        filters, 
         options, 
-        resultCount: data?.length || 0,
-        total
+        resultCount: data?.length || 0 
       });
       
-      return {
-        data: (data || []) as TSelect[],
-        meta: {
-          total,
-          offset,
-          limit,
-          hasMore
-        }
-      };
-    }, `${this.constructor.name}.findMany`);
+      return (data || []) as TableRow<T>[];
+    } catch (error) {
+      this.handleError(error as Error, 'find', { filters, options });
+    }
   }
 
   /**
-   * Update an existing record
+   * Update record by ID
    */
-  async update(id: string, data: TUpdate): Promise<TSelect | null> {
-    return withErrorHandling(async () => {
-      const enhancedUpdates = this.addAutoFields(data as Partial<TInsert>, true);
-      const { data: result, error } = await this.query()
+  async update(id: string, updates: UpdateTableRow<T>): Promise<TableRow<T>> {
+    try {
+      const enhancedUpdates = this.addAutoFields(updates, true);
+      const { data, error } = await this.query()
         .update(enhancedUpdates)
         .eq('id', id)
         .select()
         .single();
 
-      if (error && error.code !== 'PGRST116') throw error;
-      if (!result) return null;
+      if (error) throw error;
 
-      this.logOperation('update', { recordId: id, updates: data });
-      return result as TSelect;
-    }, `${this.constructor.name}.update`);
+      this.logOperation('update', { recordId: id, updates });
+      return data as TableRow<T>;
+    } catch (error) {
+      this.handleError(error as Error, 'update', { id, updates });
+    }
   }
 
   /**
-   * Delete a record by ID
+   * Delete record by ID
    */
-  async delete(id: string): Promise<boolean> {
-    return withErrorHandling(async () => {
-      if (this.options.softDeletes) {
+  async delete(id: string, soft: boolean = this.options.softDeletes): Promise<boolean> {
+    try {
+      if (soft) {
         // Soft delete by updating deleted_at timestamp
         const { error } = await this.query()
           .update({ deleted_at: new Date().toISOString() } as any)
@@ -346,34 +345,56 @@ class BaseSupabaseRepository<
         if (error) throw error;
       }
 
-      this.logOperation('delete', { recordId: id, soft: this.options.softDeletes });
+      this.logOperation('delete', { recordId: id, soft });
       return true;
-    }, `${this.constructor.name}.delete`);
+    } catch (error) {
+      this.handleError(error as Error, 'delete', { id, soft });
+    }
+  }
+
+  // =====================================
+  // User Context Operations
+  // =====================================
+
+  /**
+   * Find all records for current user
+   */
+  async getAllByCurrentUser(
+    additionalFilters: Partial<Record<keyof TableRow<T>, unknown>> = {}, 
+    options: QueryOptions = {}
+  ): Promise<TableRow<T>[]> {
+    const userId = this.getCurrentUserId();
+    if (!userId) {
+      throw new Error('No authenticated user found');
+    }
+
+    return this.find({ ...(additionalFilters as any), uid: userId }, options);
   }
 
   /**
-   * Check if a record exists
+   * Find all records for specific user
    */
-  async exists(id: string): Promise<boolean> {
-    return withErrorHandling(async () => {
-      const { count, error } = await this.query()
-        .select('*', { count: 'exact', head: true })
-        .eq('id', id);
-
-      if (error) throw error;
-      return (count || 0) > 0;
-    }, `${this.constructor.name}.exists`);
+  async getAllByUserId(
+    uid: string, 
+    additionalFilters: Partial<Record<keyof TableRow<T>, unknown>> = {}, 
+    options: QueryOptions = {}
+  ): Promise<TableRow<T>[]> {
+    return this.find({ ...(additionalFilters as any), uid }, options);
   }
 
+  // =====================================
+  // Advanced Query Operations
+  // =====================================
+
   /**
-   * Get total count of records matching optional criteria
+   * Count records with filters
    */
-  async count(where: Record<string, unknown> = {}): Promise<number> {
-    return withErrorHandling(async () => {
-      let query = this.query().select('*', { count: 'exact', head: true });
+  async count(filters: Partial<Record<keyof TableRow<T>, unknown>> = {}): Promise<number> {
+    try {
+      let query = this.query().select('*');
 
       // Apply filters
-      Object.entries(where).forEach(([key, value]) => {
+      Object.entries(filters).forEach(([key, value]) => {
         if (Array.isArray(value)) {
           query = query.in(key, value);
         } else if (value === null) {
@@ -386,99 +407,48 @@ class BaseSupabaseRepository<
       const { count, error } = await query;
       if (error) throw error;
 
-      this.logOperation('count', { where, count });
+      this.logOperation('count', { filters, count });
       return count || 0;
-    }, `${this.constructor.name}.count`);
-  }
-
-  // =====================================
-  // Legacy API Support
-  // =====================================
-
-  /**
-   * Legacy getById method for backward compatibility
-   */
-  async getById(id: string): Promise<TSelect | null> {
-    return this.findById(id);
-  }
-
-  /**
-   * Legacy find method for backward compatibility
-   */
-  async find(filters: QueryFilters = {}, options: QueryExecutionOptions = {}): Promise<TSelect[]> {
-    const queryOptions: QueryOptions = {
-      where: filters,
-      limit: options.limit,
-      orderBy: options.order?.column,
-      orderDirection: options.order?.ascending === false ? 'DESC' : 'ASC'
-    };
-
-    if (options.range) {
-      queryOptions.offset = options.range.from;
-      queryOptions.limit = options.range.to - options.range.from + 1;
+    } catch (error) {
+      this.handleError(error as Error, 'count', { filters });
     }
-
-    const result = await this.findMany(queryOptions);
-    return result.data;
-  }
-
-  // =====================================
-  // User Context Operations
-  // =====================================
-
-  /**
-   * Find all records for current user
-   */
-  async getAllByCurrentUser(
-    additionalFilters: QueryFilters = {},
-    options: QueryExecutionOptions = {}
-  ): Promise<TSelect[]> {
-    const userId = this.getCurrentUserId();
-    if (!userId) {
-      throw createValidationError('No authenticated user found');
-    }
-
-    return this.find({ uid: userId, ...additionalFilters }, options);
   }
 
   /**
-   * Find all records for specific user
+   * Check if record exists
    */
-  async getAllByUserId(
-    uid: string,
-    additionalFilters: QueryFilters = {},
-    options: QueryExecutionOptions = {}
-  ): Promise<TSelect[]> {
-    return this.find({ uid, ...additionalFilters }, options);
+  async exists(filters: Partial<Record<keyof TableRow<T>, unknown>>): Promise<boolean> {
+    const count = await this.count(filters);
+    return count > 0;
   }
-
-  // =====================================
-  // Advanced Operations
-  // =====================================
 
   /**
    * Batch create multiple records
    */
-  async batchCreate(records: TInsert[]): Promise<TSelect[]> {
-    return withErrorHandling(async () => {
+  async batchCreate(records: NewTableRow<T>[]): Promise<TableRow<T>[]> {
+    try {
       const enhancedRecords = records.map(record => this.addAutoFields(record));
       const { data, error } = await this.query()
         .insert(enhancedRecords)
         .select();
 
       if (error) throw error;
-      if (!data) throw createValidationError('Failed to create records');
 
       this.logOperation('batchCreate', { recordCount: records.length });
-      return data as TSelect[];
-    }, `${this.constructor.name}.batchCreate`);
+      return data as TableRow<T>[];
+    } catch (error) {
+      this.handleError(error as Error, 'batchCreate', { recordCount: records.length });
+    }
   }
 
   /**
    * Upsert (insert or update) record
    */
-  async upsert(data: TInsert, conflictColumns: string[] = ['id']): Promise<TSelect> {
-    return withErrorHandling(async () => {
+  async upsert(
+    data: NewTableRow<T>, 
+    conflictColumns: string[] = ['id']
+  ): Promise<TableRow<T>> {
+    try {
       const enhancedData = this.addAutoFields(data);
       const { data: result, error } = await this.query()
         .upsert(enhancedData, { 
@@ -489,11 +459,12 @@ class BaseSupabaseRepository<
         .single();
 
       if (error) throw error;
-      if (!result) throw createValidationError('Failed to upsert record');
 
       this.logOperation('upsert', { conflictColumns });
-      return result as TSelect;
-    }, `${this.constructor.name}.upsert`);
+      return result as TableRow<T>;
+    } catch (error) {
+      this.handleError(error as Error, 'upsert', { data, conflictColumns });
+    }
   }
 
   // =====================================
@@ -504,11 +475,16 @@ class BaseSupabaseRepository<
    * Subscribe to changes on this table
    */
   subscribe(
-    event: '*' | 'INSERT' | 'UPDATE' | 'DELETE' = '*',
-    callback: (payload: any) => void,
-    filter: SubscriptionFilter = {}
-  ) {
-    return supabaseClient.subscribe(this.tableName, event, callback, filter);
+    event: '*' | 'INSERT' | 'UPDATE' | 'DELETE' = '*', 
+    callback: (payload: any) => void, 
+    filter: Record<string, unknown> = {}
+  ): any {
+    return supabaseClient.subscribe({
+      table: this.tableName,
+      event,
+      callback,
+      filter
+    });
   }
 
   // =====================================
@@ -518,60 +494,41 @@ class BaseSupabaseRepository<
   /**
    * Execute raw SQL query
    */
-  async rawQuery<T = unknown>(sql: string, params: unknown[] = []): Promise<T> {
-    return withErrorHandling(async () => {
+  async rawQuery(sql: string, params: unknown[] = []): Promise<unknown> {
+    try {
       const { data, error } = await supabaseClient.getClient()
         .rpc('execute_sql', { sql_query: sql, params });
 
       if (error) throw error;
 
       this.logOperation('rawQuery', { sql: sql.substring(0, 100) + '...' });
-      return data as T;
-    }, `${this.constructor.name}.rawQuery`);
+      return data;
+    } catch (error) {
+      this.handleError(error as Error, 'rawQuery', { sql });
+    }
   }
 
   /**
    * Execute stored procedure/function
    */
-  async callFunction<T = unknown>(functionName: string, params: Record<string, unknown> = {}): Promise<T> {
-    return withErrorHandling(async () => {
+  async callFunction(functionName: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    try {
       const data = await supabaseClient.rpc(functionName, params);
       this.logOperation('callFunction', { functionName });
-      return data as T;
-    }, `${this.constructor.name}.callFunction`);
-  }
-
-  /**
-   * Transaction support (via batch operations or RPC functions)
-   */
-  async transaction<T>(operations: (tx: this) => Promise<T>): Promise<T> {
-    console.warn('[BaseSupabaseRepository] Explicit transactions not supported. Use batch operations or RPC functions.');
-    return supabaseClient.transaction(() => operations(this));
-  }
-
-  /**
-   * Get repository health status
-   */
-  async getHealth(): Promise<RepositoryHealth> {
-    const startTime = Date.now();
-    try {
-      await this.count();
-      const latency = Date.now() - startTime;
-      
-      return {
-        status: 'healthy',
-        lastCheck: Date.now(),
-        latency
-      };
+      return data;
     } catch (error) {
-      return {
-        status: 'unhealthy',
-        lastCheck: Date.now(),
-        error: error instanceof Error ? error.message : String(error)
-      };
+      this.handleError(error as Error, 'callFunction', { functionName, params });
     }
+  }
+
+  /**
+   * Begin transaction (Note: Supabase doesn't support explicit transactions in client)
+   * Use batch operations or RPC functions for transactional behavior
+   */
+  async transaction(operations: () => Promise<unknown>): Promise<unknown> {
+    console.warn('[BaseSupabaseRepository] Explicit transactions not supported. Use batch operations or RPC functions.');
+    return supabaseClient.transaction([operations]);
   }
 }
 
 export default BaseSupabaseRepository;
-export type { RepositoryOptions, QueryFilters, QueryExecutionOptions, SubscriptionFilter };

@@ -10,6 +10,7 @@ import type { ITeamBridge } from './teamBridge';
 import type { ICollaborationBridge } from './collaborationBridge';
 import type { IInternalBridge } from './internalBridge';
 import type { IWindowBridge } from './windowBridge';
+import type { IUpdateBridge } from './updateBridge';
 
 // Import bridge instances
 import featureBridge from './featureBridge';
@@ -17,18 +18,20 @@ import windowBridge from './windowBridge';
 import internalBridge from './internalBridge';
 import teamBridge from './teamBridge';
 import collaborationBridge from './collaborationBridge';
+import updateBridge from './updateBridge';
 
 /**
  * Bridge type definitions
  */
-type BridgeName = 'internal' | 'window' | 'feature' | 'team' | 'collaboration';
+type BridgeName = 'internal' | 'window' | 'feature' | 'team' | 'collaboration' | 'update';
 
 type BridgeInstance = 
   | IInternalBridge 
   | IWindowBridge 
   | IFeatureBridge 
   | ITeamBridge 
-  | ICollaborationBridge;
+  | ICollaborationBridge
+  | IUpdateBridge;
 
 interface BridgeInfo {
   instance: BridgeInstance;
@@ -43,6 +46,7 @@ interface BridgeInfo {
 interface BridgeManagerEvents {
   'bridge-initialized': { bridge: BridgeName; duration: number };
   'bridge-error': { bridge: BridgeName; error: Error };
+  'error': Error;
   'all-bridges-initialized': { bridges: BridgeName[]; totalDuration: number };
   'bridge-shutdown': { bridge: BridgeName };
   'all-bridges-shutdown': { bridges: BridgeName[] };
@@ -83,6 +87,7 @@ class BridgeManager extends EventEmitter implements IBridgeManager {
     'internal',    // Internal event bus - must be first
     'window',      // Window management
     'feature',     // Core features (ask, listen, settings, etc.)
+    'update',      // Auto-update functionality
     'team',        // Team management operations
     'collaboration' // Real-time collaboration
   ];
@@ -128,6 +133,12 @@ class BridgeManager extends EventEmitter implements IBridgeManager {
       initialized: false,
       initializeMethod: () => collaborationBridge.initialize()
     });
+
+    this.bridges.set('update', {
+      instance: updateBridge,
+      initialized: false,
+      initializeMethod: () => updateBridge.initialize()
+    });
   }
 
   /**
@@ -164,7 +175,7 @@ class BridgeManager extends EventEmitter implements IBridgeManager {
       }
 
       // Check if all critical bridges initialized successfully
-      const criticalBridges: BridgeName[] = ['internal', 'window', 'feature'];
+      const criticalBridges: BridgeName[] = ['internal', 'window', 'feature', 'update'];
       const failedCritical = criticalBridges.filter(name => {
         const bridge = this.bridges.get(name);
         return !bridge?.initialized;
@@ -247,7 +258,7 @@ class BridgeManager extends EventEmitter implements IBridgeManager {
       this.emit('bridge-status-changed', { bridge: bridgeName, status: 'error' });
       
       // For non-critical bridges, continue initialization
-      const criticalBridges: BridgeName[] = ['internal', 'window', 'feature'];
+      const criticalBridges: BridgeName[] = ['internal', 'window', 'feature', 'update'];
       if (criticalBridges.includes(bridgeName)) {
         throw bridgeError;
       }
@@ -530,6 +541,7 @@ export {
   internalBridge,
   teamBridge,
   collaborationBridge,
+  updateBridge,
 
   // Bridge manager class
   BridgeManager
@@ -559,6 +571,7 @@ module.exports = {
   internalBridge,
   teamBridge,
   collaborationBridge,
+  updateBridge,
 
   // Convenience methods
   initialize,

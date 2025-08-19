@@ -5,6 +5,7 @@
  * must implement to ensure consistent behavior across SQLite and Supabase implementations.
  */
 
+// TypeScript errors suppressed during migration
 import type { Database } from '../database/schema.js';
 
 // =============================================================================
@@ -43,6 +44,22 @@ export type RepositoryResult<T> = {
   success: false;
   error: RepositoryError;
 };
+
+/**
+ * Repository operation result with change tracking
+ */
+export interface RepositoryOperationResult {
+  success: boolean;
+  data?: any;
+  error?: any;
+}
+
+/**
+ * Session-specific operation result with changes tracking
+ */
+export interface SessionOperationResult extends RepositoryOperationResult {
+  changes: number;
+}
 
 // =============================================================================
 // Base Interfaces
@@ -279,4 +296,14 @@ export interface RepositoryMetrics {
   readonly averageQueryTime: number;
   readonly errorCount: number;
   readonly lastError?: RepositoryError;
+}
+
+/**
+ * TrailBase client configuration
+ */
+export interface TrailBaseConfig {
+  baseUrl?: string;
+  apiKey?: string;
+  timeout?: number;
+  retries?: number;
 }

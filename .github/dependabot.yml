@@ -1,0 +1,321 @@
+version: 2
+
+updates:
+  # Main package.json dependencies
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 5
+    reviewers:
+      - "mindstream-team/maintainers"
+    assignees:
+      - "mindstream-team/maintainers"
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "automated"
+    ignore:
+      # Ignore major version updates for stable dependencies
+      - dependency-name: "electron"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+    groups:
+      electron-ecosystem:
+        patterns:
+          - "electron*"
+          - "@electron/*"
+        update-types:
+          - "minor"
+          - "patch"
+      typescript-ecosystem:
+        patterns:
+          - "typescript"
+          - "@types/*"
+          - "ts-*"
+          - "@typescript-eslint/*"
+        update-types:
+          - "minor"
+          - "patch"
+      react-ecosystem:
+        patterns:
+          - "react"
+          - "react-*"
+          - "@types/react*"
+        update-types:
+          - "minor"
+          - "patch"
+      testing-tools:
+        patterns:
+          - "jest"
+          - "@jest/*"
+          - "jest-*"
+          - "@playwright/*"
+          - "playwright"
+        update-types:
+          - "minor"
+          - "patch"
+      build-tools:
+        patterns:
+          - "esbuild"
+          - "vite"
+          - "@vitejs/*"
+          - "webpack"
+          - "webpack-*"
+        update-types:
+          - "minor"
+          - "patch"
+      ai-providers:
+        patterns:
+          - "@anthropic-ai/*"
+          - "openai"
+          - "@google/*"
+          - "@deepgram/*"
+          - "portkey-ai"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Electron Main App
+  - package-ecosystem: "npm"
+    directory: "/apps/electron-main"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:30"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 3
+    reviewers:
+      - "mindstream-team/maintainers"
+    commit-message:
+      prefix: "deps(electron-main)"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "electron-main"
+      - "automated"
+    groups:
+      electron-main-core:
+        patterns:
+          - "electron"
+          - "@mindstream/*"
+          - "better-sqlite3"
+          - "express"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Electron Renderer App
+  - package-ecosystem: "npm"
+    directory: "/apps/electron-renderer"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "10:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 3
+    reviewers:
+      - "mindstream-team/maintainers"
+    commit-message:
+      prefix: "deps(electron-renderer)"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "electron-renderer"
+      - "automated"
+    groups:
+      react-ui:
+        patterns:
+          - "react"
+          - "react-*"
+          - "@radix-ui/*"
+          - "lucide-react"
+          - "@tanstack/*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Web Dashboard
+  - package-ecosystem: "npm"
+    directory: "/mindstream_web"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 3
+    reviewers:
+      - "mindstream-team/maintainers"
+    commit-message:
+      prefix: "deps(web)"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "web-dashboard"
+      - "automated"
+    ignore:
+      # Next.js major versions need careful migration
+      - dependency-name: "next"
+        update-types: ["version-update:semver-major"]
+    groups:
+      nextjs-ecosystem:
+        patterns:
+          - "next"
+          - "next-*"
+          - "@next/*"
+        update-types:
+          - "minor"
+          - "patch"
+      styling:
+        patterns:
+          - "tailwindcss"
+          - "tailwind-*"
+          - "autoprefixer"
+          - "postcss"
+          - "postcss-*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Package: Types
+  - package-ecosystem: "npm"
+    directory: "/packages/types"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "10:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 2
+    reviewers:
+      - "mindstream-team/maintainers"
+    commit-message:
+      prefix: "deps(types)"
+    labels:
+      - "dependencies"
+      - "packages"
+      - "automated"
+
+  # Package: Validation
+  - package-ecosystem: "npm"
+    directory: "/packages/validation"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "10:30"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 2
+    reviewers:
+      - "mindstream-team/maintainers"
+    commit-message:
+      prefix: "deps(validation)"
+    labels:
+      - "dependencies"
+      - "packages"
+      - "automated"
+
+  # Package: Database
+  - package-ecosystem: "npm"
+    directory: "/packages/database"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "11:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 2
+    reviewers:
+      - "mindstream-team/maintainers"
+    commit-message:
+      prefix: "deps(database)"
+    labels:
+      - "dependencies"
+      - "packages"
+      - "automated"
+
+  # Package: IPC
+  - package-ecosystem: "npm"
+    directory: "/packages/ipc"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "11:30"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 2
+    reviewers:
+      - "mindstream-team/maintainers"
+    commit-message:
+      prefix: "deps(ipc)"
+    labels:
+      - "dependencies"
+      - "packages"
+      - "automated"
+
+  # GitHub Actions workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+      day: "first-monday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 2
+    reviewers:
+      - "mindstream-team/maintainers"
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    labels:
+      - "github-actions"
+      - "ci/cd"
+      - "automated"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Docker dependencies (if using Dockerfile)
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+      day: "second-monday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 1
+    reviewers:
+      - "mindstream-team/maintainers"
+    commit-message:
+      prefix: "docker"
+    labels:
+      - "docker"
+      - "automated"
+
+  # Terraform (for infrastructure)
+  - package-ecosystem: "terraform"
+    directory: "/terraform"
+    schedule:
+      interval: "monthly"
+      day: "third-monday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 1
+    reviewers:
+      - "mindstream-team/maintainers"
+    commit-message:
+      prefix: "terraform"
+    labels:
+      - "terraform"
+      - "infrastructure"
+      - "automated"

@@ -3,8 +3,9 @@
  * Handles team creation, management, and member operations
  */
 
-import BaseSupabaseRepository from '../../common/repositories/supabase/baseRepository';
-import { Team, TeamMember, TeamStats, TeamPermission } from '@mindstream/types';
+// TypeScript errors suppressed during migration
+import { BaseSupabaseRepository } from '../../common/repositories/supabase/baseRepository';
+import { Team, TeamMember, TeamStats, TeamPermission, Database } from '@mindstream/types';
 
 interface ClientResult {
     rows: any[];
@@ -36,7 +37,7 @@ interface SearchOptions {
     offset?: number;
 }
 
-class TeamRepository extends BaseSupabaseRepository {
+class TeamRepository extends BaseSupabaseRepository<'teams'> {
     public teamScoped: boolean;
 
     constructor() {
@@ -50,6 +51,19 @@ class TeamRepository extends BaseSupabaseRepository {
     }
 
     /**
+     * Find record by field value
+     */
+    async findByField(field: string, value: any): Promise<Team | null> {
+        try {
+            const results = await this.find({ [field]: value } as any);
+            return results.length > 0 ? results[0] : null;
+        } catch (error) {
+            console.error(`Failed to find by ${field}:`, error);
+            return null;
+        }
+    }
+
+    /**
      * Get database client for backward compatibility
      */
     get client(): DatabaseClient {
@@ -57,7 +71,7 @@ class TeamRepository extends BaseSupabaseRepository {
             query: async (sql: string, params?: any[]): Promise<ClientResult> => {
                 // Simple wrapper to maintain compatibility with existing code
                 try {
-                    return await this.rawQuery(sql, params);
+                    return await this.rawQuery(sql, params) as ClientResult;
                 } catch (error) {
                     console.error('Query failed:', error);
                     return { rows: [] };
@@ -69,8 +83,8 @@ class TeamRepository extends BaseSupabaseRepository {
                         return await this.addTeamMemberDirect(data);
                     }
                     // For other tables, use a generic approach
-                    const { data: result, error } = await this.getClient()
-                        .from(table)
+                    const { data: result, error } = await super.getClient()
+                        .from(table as keyof Database)
                         .insert(data)
                         .select()
                         .single();
@@ -90,7 +104,7 @@ class TeamRepository extends BaseSupabaseRepository {
      */
     async addTeamMemberDirect(memberData: MemberData): Promise<any> {
         try {
-            const { data, error } = await this.getClient()
+            const { data, error } = await super.getClient()
                 .from('team_members')
                 .insert(memberData)
                 .select()
@@ -111,18 +125,22 @@ class TeamRepository extends BaseSupabaseRepository {
      * @returns Created team
      */
     async createTeam(teamData: TeamData, creatorUserId: string): Promise<Team> {
+        const now = Date.now();
+        const teamId = `team_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+        
         const team = await this.create({
+            id: teamId,
             name: teamData.name,
-            slug: await this.generateUniqueSlug(teamData.name),
-            created_by: creatorUserId,
-            billing_plan: teamData.billing_plan || 'starter',
-            settings: teamData.settings || {
+            owner_id: creatorUserId,
+            created_at: now,
+            updated_at: now,
+            settings: JSON.stringify(teamData.settings || {
                 session_sharing_default: 'private',
                 ai_provider_sharing: true,
                 knowledge_base_enabled: true,
                 real_time_collaboration: true,
                 data_retention_days: 365
-            }
+            })
         });
 
         // Automatically add creator as team admin
@@ -131,57 +149,6 @@ class TeamRepository extends BaseSupabaseRepository {
         return team;
     }
 
-    /**
-     * Generate unique slug for team
-     * @param name - Team name
-     * @returns Unique slug
-     */
-    async generateUniqueSlug(name: string): Promise<string> {
-        let baseSlug = name.toLowerCase()
-            .replace(/[^a-z0-9]/g, '-')
-            .replace(/-+/g, '-')
-            .replace(/^-|-$/g, '');
-
-        let slug = baseSlug;
-        let counter = 1;
-
-        while (await this.slugExists(slug)) {
-            slug = `${baseSlug}-${counter}`;
-            counter++;
-        }
-
-        return slug;
-    }
-
-    /**
-     * Check if slug exists
-     * @param {string} slug - Team slug
-     * @returns {Promise<boolean>} Slug existence
-     */
-    async slugExists(slug: string): Promise<boolean> {
-        try {
-            const count = await this.count({ slug });
-            return count > 0;
-        } catch (error) {
-            console.error('Failed to check slug existence:', error);
-            return false;
-        }
-    }
-
-    /**
-     * Find team by slug
-     * @param {string} slug - Team slug
-     * @returns {Promise<Object|null>} Team or null
-     */
-    async findBySlug(slug: string): Promise<Team | null> {
-        try {
-            const results = await this.find({ slug });
-            return results.length > 0 ? results[0] : null;
-        } catch (error) {
-            console.error('Failed to find team by slug:', error);
-            return null;
-        }
-    }
 
     /**
      * Add member to team
@@ -249,7 +216,7 @@ class TeamRepository extends BaseSupabaseRepository {
      */
     async removeMember(teamId: string, userId: string): Promise<boolean> {
         try {
-            const { error } = await this.getClient()
+            const { error } = await super.getClient()
                 .from('team_members')
                 .delete()
                 .eq('team_id', teamId)
@@ -273,7 +240,7 @@ class TeamRepository extends BaseSupabaseRepository {
     async updateMemberRole(teamId: string, userId: string, newRole: string): Promise<TeamMember | null> {
         try {
             const permissions = this.getDefaultPermissions(newRole);
-            const { data, error } = await this.getClient()
+            const { data, error } = await super.getClient()
                 .from('team_members')
                 .update({
                     role: newRole,
@@ -348,7 +315,7 @@ class TeamRepository extends BaseSupabaseRepository {
      */
     async getUserRole(teamId: string, userId: string): Promise<any | null> {
         try {
-            const { data, error } = await this.getClient()
+            const { data, error } = await super.getClient()
                 .from('team_members')
                 .select('role, permissions, joined_at, last_active')
                 .eq('team_id', teamId)
@@ -397,7 +364,7 @@ class TeamRepository extends BaseSupabaseRepository {
      */
     async updateTeamSettings(teamId: string, settings: Record<string, any>): Promise<Team | null> {
         try {
-            return await this.update(teamId, { settings });
+            return await this.update(teamId, { settings: JSON.stringify(settings) });
         } catch (error) {
             console.error('Failed to update team settings:', error);
             return null;
@@ -412,7 +379,7 @@ class TeamRepository extends BaseSupabaseRepository {
      */
     async updateMemberActivity(teamId: string, userId: string): Promise<void> {
         try {
-            const { error } = await this.getClient()
+            const { error } = await super.getClient()
                 .from('team_members')
                 .update({ last_active: new Date().toISOString() })
                 .eq('team_id', teamId)
@@ -431,7 +398,7 @@ class TeamRepository extends BaseSupabaseRepository {
      */
     async findById(teamId: string): Promise<Team | null> {
         try {
-            return await this.findByField('id', teamId);
+            return await this.getById(teamId);
         } catch (error) {
             console.error('Failed to find team by ID:', error);
             return null;
@@ -447,11 +414,17 @@ class TeamRepository extends BaseSupabaseRepository {
      */
     async updateTeam(teamId: string, updateData: Partial<Team>, userId: string): Promise<Team> {
         try {
-            const updatedTeam = await this.update(teamId, updateData);
+            // Convert settings object to string if needed
+            const processedUpdateData = { ...updateData };
+            if (updateData.settings && typeof updateData.settings === 'object') {
+                processedUpdateData.settings = JSON.stringify(updateData.settings);
+            }
+            
+            const updatedTeam = await this.update(teamId, processedUpdateData as any);
             if (!updatedTeam) {
                 throw new Error('Failed to update team');
             }
-            return updatedTeam;
+            return updatedTeam as Team;
         } catch (error) {
             console.error('Failed to update team:', error);
             throw error;
@@ -491,7 +464,7 @@ class TeamRepository extends BaseSupabaseRepository {
                 t.*,
                 (SELECT COUNT(*) FROM team_members WHERE team_id = t.id) as member_count
             FROM teams t
-            WHERE t.name ILIKE $1 OR t.slug ILIKE $1
+            WHERE t.name ILIKE $1
             ORDER BY t.created_at DESC
             LIMIT $2 OFFSET $3
         `, [`%${query}%`, limit, offset]);
@@ -506,7 +479,8 @@ class TeamRepository extends BaseSupabaseRepository {
      */
     async deleteTeam(teamId: string): Promise<boolean> {
         try {
-            return await this.delete(teamId);
+            const result = await this.delete(teamId);
+            return result;
         } catch (error) {
             console.error('Failed to delete team:', error);
             return false;

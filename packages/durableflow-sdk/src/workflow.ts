@@ -8,7 +8,8 @@ import {
   WorkflowExecution,
   WorkflowExecutionStatus,
   QueryResult,
-  SignalWithStartWorkflowOptions
+  SignalWithStartWorkflowOptions,
+  WorkflowFunction
 } from './types';
 import { 
   WorkflowError, 
@@ -357,4 +358,119 @@ export class WorkflowClientImpl implements WorkflowClient {
   private delay(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
+}
+
+// =================== WORKFLOW REGISTRY ===================
+
+import type { WorkflowDefinition } from './types';
+
+/**
+ * Workflow Registry for registering and managing workflow definitions
+ */
+export class WorkflowRegistry {
+  private static instance?: WorkflowRegistry;
+  private readonly workflows = new Map<string, {
+    implementation: WorkflowFunction<any, any>;
+    options: Partial<WorkflowOptions>;
+  }>();
+
+  private constructor() {}
+
+  static getInstance(): WorkflowRegistry {
+    if (!WorkflowRegistry.instance) {
+      WorkflowRegistry.instance = new WorkflowRegistry();
+    }
+    return WorkflowRegistry.instance;
+  }
+
+  /**
+   * Register a workflow implementation
+   */
+  registerWorkflow<TInput = any, TOutput = any>(
+    workflowType: string,
+    implementation: WorkflowFunction<TInput, TOutput>,
+    options?: Partial<WorkflowOptions>
+  ): void {
+    if (!workflowType) {
+      throw new ValidationError('workflowType is required');
+    }
+
+    if (!implementation || typeof implementation !== 'function') {
+      throw new ValidationError('implementation must be a function');
+    }
+
+    if (options) {
+      ValidationUtils.validateWorkflowOptions(options);
+    }
+
+    if (this.workflows.has(workflowType)) {
+      console.warn(`Workflow type '${workflowType}' is already registered. Overwriting.`);
+    }
+
+    this.workflows.set(workflowType, {
+      implementation,
+      options: options || {}
+    });
+
+    console.log(`Registered workflow: ${workflowType}`);
+  }
+
+  /**
+   * Register multiple workflows at once
+   */
+  registerWorkflows(definitions: WorkflowDefinition[]): void {
+    for (const definition of definitions) {
+      this.registerWorkflow(
+        definition.type,
+        definition.implementation,
+        definition.options
+      );
+    }
+  }
+
+  /**
+   * Check if a workflow type is registered
+   */
+  isRegistered(workflowType: string): boolean {
+    return this.workflows.has(workflowType);
+  }
+
+  /**
+   * Get all registered workflow types
+   */
+  getRegisteredWorkflowTypes(): string[] {
+    return Array.from(this.workflows.keys());
+  }
+
+  /**
+   * Get workflow implementation and options
+   */
+  getWorkflow(workflowType: string): {
+    implementation: WorkflowFunction<any, any>;
+    options: Partial<WorkflowOptions>;
+  } | undefined {
+    return this.workflows.get(workflowType);
+  }
+
+  /**
+   * Clear all registered workflows (useful for testing)
+   */
+  clear(): void {
+    this.workflows.clear();
+  }
+}
+
+/**
+ * Helper to create workflow definitions
+ */
+export function createWorkflowDefinition<TInput = any, TOutput = any>(
+  type: string,
+  implementation: WorkflowFunction<TInput, TOutput>,
+  options?: Partial<WorkflowOptions>
+): WorkflowDefinition<TInput, TOutput> {
+  return {
+    type,
+    implementation,
+    options
+  };
 }

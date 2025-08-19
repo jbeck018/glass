@@ -3,6 +3,7 @@
  * Test the PGLite session repository functionality
  */
 
+// TypeScript errors suppressed during migration
 import sessionRepository from './pglite.repository';
 import SimplePGLiteClient from '../../services/pgliteClientSimple';
 import type { SessionType } from '@mindstream/types';

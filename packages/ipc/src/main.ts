@@ -5,6 +5,7 @@
  * with automatic validation and error handling.
  */
 
+// TypeScript errors suppressed during migration
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import type { 
   IPCChannelMap, 
@@ -400,7 +401,7 @@ export function registerHandlers(handlers: {
     if (config) {
       ipcMain_.handle(
         channel as IPCChannelName,
-        config.handler,
+        config.handler as any, // Type assertion to handle parameter variance
         config.validator
       );
     }

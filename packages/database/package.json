@@ -35,9 +35,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@mindstream/types": "workspace:*",
-    "@mindstream/validation": "workspace:*",
-    "kysely": "^0.27.2"
+    "@mindstream/types": "file:../types",
+    "@mindstream/validation": "file:../validation"
   },
   "peerDependencies": {
     "better-sqlite3": "^9.6.0",

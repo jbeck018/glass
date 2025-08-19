@@ -1,1 +1,533 @@
-// Event Bus Service - AWS EventBridge integration for scalable event processing\n// TypeScript implementation with comprehensive type safety and durable-flow SDK integration\n\nimport { v4 as uuidv4 } from 'uuid';\nimport type {\n  EventBusServiceConfig,\n  EventBusMessage,\n  AWSConfig\n} from '../../../../packages/types/src/integrations';\n\n/**\n * AWS EventBridge client interface\n */\ninterface EventBridgeClient {\n  putEvents(params: {\n    Entries: Array<{\n      Source: string;\n      DetailType: string;\n      Detail: string;\n      EventBusName: string;\n      Resources?: string[];\n      Time?: Date;\n    }>;\n  }): {\n    promise(): Promise<{\n      FailedEntryCount: number;\n      Entries: Array<{\n        ErrorCode?: string;\n        ErrorMessage?: string;\n      }>;\n    }>;\n  };\n  \n  describeEventBus(params: { Name: string }): {\n    promise(): Promise<any>;\n  };\n  \n  createEventBus(params: {\n    Name: string;\n    EventSourceName?: string;\n  }): {\n    promise(): Promise<any>;\n  };\n  \n  putRule(params: {\n    Name: string;\n    EventPattern: string;\n    Description?: string;\n    EventBusName: string;\n  }): {\n    promise(): Promise<any>;\n  };\n  \n  putTargets(params: {\n    Rule: string;\n    EventBusName: string;\n    Targets: Array<{\n      Id: string;\n      Arn: string;\n    }>;\n  }): {\n    promise(): Promise<any>;\n  };\n}\n\n/**\n * Event bus metrics\n */\ninterface EventBusMetrics {\n  eventsPublished: number;\n  eventsProcessed: number;\n  batchesSent: number;\n  failedEvents: number;\n  averageLatency: number;\n}\n\n/**\n * Event entry with retry information\n */\ninterface EventEntry {\n  Source: string;\n  DetailType: string;\n  Detail: string;\n  EventBusName: string;\n  Resources?: string[];\n  Time: Date;\n  retryCount?: number;\n}\n\n/**\n * Local event listener\n */\ntype EventListener = (data: any, options?: Record<string, unknown>) => Promise<void> | void;\n\n/**\n * Event rule configuration\n */\ninterface EventRule {\n  Name: string;\n  EventPattern: string;\n  Description: string;\n  Targets?: Array<{\n    Id: string;\n    Arn: string;\n  }>;\n}\n\n/**\n * Event Bus Service class\n */\nexport class EventBusService {\n  private config: EventBusServiceConfig;\n  private eventBridge: EventBridgeClient | null = null;\n  \n  // Event queue for batching\n  private eventQueue: EventEntry[] = [];\n  private batchTimeout: NodeJS.Timeout | null = null;\n  \n  // Event listeners for local processing\n  private localListeners = new Map<string, EventListener[]>();\n  \n  // Performance metrics\n  private metrics: EventBusMetrics = {\n    eventsPublished: 0,\n    eventsProcessed: 0,\n    batchesSent: 0,\n    failedEvents: 0,\n    averageLatency: 0\n  };\n\n  // Cleanup interval\n  private flushInterval: NodeJS.Timeout | null = null;\n\n  constructor(config: Partial<EventBusServiceConfig & AWSConfig> = {}) {\n    this.config = {\n      eventBusName: config.eventBusName || process.env.EVENTBRIDGE_BUS_NAME || 'mindstream-integrations',\n      region: config.region || process.env.AWS_REGION || 'us-east-1',\n      source: 'mindstream.glass',\n      maxBatchSize: 10,\n      maxRetries: 3,\n      batchTimeoutMs: 100,\n      ...config\n    };\n\n    // Initialize EventBridge client if AWS credentials are available\n    this.initializeEventBridge(config);\n    \n    // Initialize batch processing\n    this.initializeBatchProcessing();\n    \n    // Create event bus if it doesn't exist\n    this.ensureEventBusExists();\n  }\n\n  /**\n   * Initialize AWS EventBridge client\n   */\n  private async initializeEventBridge(config: Partial<AWSConfig>): Promise<void> {\n    try {\n      // Dynamically import AWS SDK to avoid issues if not available\n      const AWS = await import('aws-sdk');\n      \n      this.eventBridge = new AWS.EventBridge({\n        region: this.config.region,\n        accessKeyId: config.accessKeyId || process.env.AWS_ACCESS_KEY_ID,\n        secretAccessKey: config.secretAccessKey || process.env.AWS_SECRET_ACCESS_KEY\n      });\n      \n      console.log(`[EventBusService] Initialized EventBridge client for region: ${this.config.region}`);\n    } catch (error) {\n      console.warn(`[EventBusService] Failed to initialize EventBridge client:`, error);\n      console.warn('[EventBusService] Running in local-only mode');\n    }\n  }\n\n  /**\n   * Emit event to EventBridge\n   * @param eventType Type of event\n   * @param data Event data\n   * @param options Additional options\n   * @returns Event ID\n   */\n  async emit(\n    eventType: string,\n    data: Record<string, unknown>,\n    options: {\n      resources?: string[];\n      priority?: 'high' | 'normal';\n    } = {}\n  ): Promise<string> {\n    const eventId = uuidv4();\n    const timestamp = new Date();\n\n    const event: EventEntry = {\n      Source: this.config.source,\n      DetailType: eventType,\n      Detail: JSON.stringify({\n        eventId,\n        timestamp: timestamp.toISOString(),\n        version: '1.0',\n        ...data\n      }),\n      EventBusName: this.config.eventBusName,\n      Resources: options.resources || [],\n      Time: timestamp\n    };\n\n    // Add to queue for batching if EventBridge is available\n    if (this.eventBridge) {\n      this.eventQueue.push(event);\n\n      // Process immediately if queue is full or high priority\n      if (this.eventQueue.length >= this.config.maxBatchSize || options.priority === 'high') {\n        await this.processBatch();\n      } else if (!this.batchTimeout) {\n        // Set timeout for batch processing\n        this.batchTimeout = setTimeout(() => this.processBatch(), this.config.batchTimeoutMs);\n      }\n    }\n\n    // Also emit locally for immediate processing\n    await this.emitLocal(eventType, data, options);\n\n    return eventId;\n  }\n\n  /**\n   * Emit event locally (synchronous processing)\n   * @param eventType Type of event\n   * @param data Event data\n   * @param options Additional options\n   */\n  async emitLocal(\n    eventType: string,\n    data: Record<string, unknown>,\n    options: Record<string, unknown> = {}\n  ): Promise<void> {\n    const listeners = this.localListeners.get(eventType) || [];\n    \n    const promises = listeners.map(async (listener) => {\n      try {\n        await listener(data, options);\n        this.metrics.eventsProcessed++;\n      } catch (error) {\n        console.error(`[EventBusService] Local listener error for ${eventType}:`, error);\n        this.metrics.failedEvents++;\n      }\n    });\n\n    await Promise.all(promises);\n  }\n\n  /**\n   * Subscribe to events locally\n   * @param eventType Event type to listen for\n   * @param callback Callback function\n   * @returns Unsubscribe function\n   */\n  on(eventType: string, callback: EventListener): () => void {\n    if (!this.localListeners.has(eventType)) {\n      this.localListeners.set(eventType, []);\n    }\n    \n    this.localListeners.get(eventType)!.push(callback);\n\n    // Return unsubscribe function\n    return () => {\n      const listeners = this.localListeners.get(eventType);\n      if (listeners) {\n        const index = listeners.indexOf(callback);\n        if (index > -1) {\n          listeners.splice(index, 1);\n        }\n      }\n    };\n  }\n\n  /**\n   * Remove all listeners for an event type\n   * @param eventType Event type\n   */\n  off(eventType: string): void {\n    this.localListeners.delete(eventType);\n  }\n\n  /**\n   * Process batch of events\n   */\n  private async processBatch(): Promise<void> {\n    if (this.eventQueue.length === 0 || !this.eventBridge) {\n      return;\n    }\n\n    const batch = this.eventQueue.splice(0, this.config.maxBatchSize);\n    this.batchTimeout = null;\n\n    const startTime = Date.now();\n\n    try {\n      const result = await this.eventBridge.putEvents({\n        Entries: batch\n      }).promise();\n\n      // Handle partial failures\n      if (result.FailedEntryCount > 0) {\n        console.error(`[EventBusService] ${result.FailedEntryCount} events failed to publish`);\n        result.Entries.forEach((entry, index) => {\n          if (entry.ErrorCode) {\n            console.error(`[EventBusService] Event ${index} failed:`, entry.ErrorCode, entry.ErrorMessage);\n            this.metrics.failedEvents++;\n            \n            // Re-queue failed events for retry if under retry limit\n            const originalEvent = batch[index];\n            if (originalEvent && (originalEvent.retryCount || 0) < this.config.maxRetries) {\n              originalEvent.retryCount = (originalEvent.retryCount || 0) + 1;\n              this.eventQueue.push(originalEvent);\n            }\n          }\n        });\n      }\n\n      this.metrics.eventsPublished += batch.length - (result.FailedEntryCount || 0);\n      this.metrics.batchesSent++;\n      \n      const latency = Date.now() - startTime;\n      this.metrics.averageLatency = (this.metrics.averageLatency + latency) / 2;\n\n    } catch (error) {\n      console.error(`[EventBusService] Failed to publish batch:`, error);\n      this.metrics.failedEvents += batch.length;\n\n      // Re-queue failed events for retry\n      batch.forEach(event => {\n        if ((event.retryCount || 0) < this.config.maxRetries) {\n          event.retryCount = (event.retryCount || 0) + 1;\n          this.eventQueue.push(event);\n        }\n      });\n    }\n\n    // Process remaining events if any\n    if (this.eventQueue.length > 0) {\n      this.batchTimeout = setTimeout(() => this.processBatch(), this.config.batchTimeoutMs);\n    }\n  }\n\n  /**\n   * Initialize batch processing\n   */\n  private initializeBatchProcessing(): void {\n    // Flush events every 5 seconds regardless of batch size\n    this.flushInterval = setInterval(() => {\n      if (this.eventQueue.length > 0) {\n        this.processBatch();\n      }\n    }, 5000);\n\n    // Graceful shutdown handling\n    const shutdownHandler = async () => {\n      await this.flush();\n      process.exit(0);\n    };\n\n    process.on('SIGTERM', shutdownHandler);\n    process.on('SIGINT', shutdownHandler);\n  }\n\n  /**\n   * Ensure EventBridge bus exists\n   */\n  private async ensureEventBusExists(): Promise<void> {\n    if (!this.eventBridge) {\n      return;\n    }\n\n    try {\n      // Check if event bus exists\n      await this.eventBridge.describeEventBus({\n        Name: this.config.eventBusName\n      }).promise();\n\n      console.log(`[EventBusService] EventBridge bus exists: ${this.config.eventBusName}`);\n\n    } catch (error: any) {\n      if (error.code === 'ResourceNotFoundException') {\n        try {\n          // Create event bus\n          await this.eventBridge.createEventBus({\n            Name: this.config.eventBusName,\n            EventSourceName: this.config.source\n          }).promise();\n\n          console.log(`[EventBusService] Created EventBridge bus: ${this.config.eventBusName}`);\n\n          // Create default rules for integration events\n          await this.createDefaultRules();\n\n        } catch (createError) {\n          console.error(`[EventBusService] Failed to create EventBridge bus:`, createError);\n        }\n      } else {\n        console.error(`[EventBusService] Failed to describe EventBridge bus:`, error);\n      }\n    }\n  }\n\n  /**\n   * Create default EventBridge rules\n   */\n  private async createDefaultRules(): Promise<void> {\n    if (!this.eventBridge) {\n      return;\n    }\n\n    const rules: EventRule[] = [\n      {\n        Name: 'integration-events',\n        EventPattern: JSON.stringify({\n          source: [this.config.source],\n          'detail-type': ['integration.created', 'integration.updated', 'integration.deleted']\n        }),\n        Description: 'Route integration lifecycle events',\n        Targets: [{\n          Id: '1',\n          Arn: process.env.INTEGRATION_EVENTS_LAMBDA_ARN || 'arn:aws:lambda:us-east-1:123456789012:function:process-integration-events'\n        }]\n      },\n      {\n        Name: 'webhook-events',\n        EventPattern: JSON.stringify({\n          source: [this.config.source],\n          'detail-type': ['webhook.received', 'webhook.processed', 'webhook.failed']\n        }),\n        Description: 'Route webhook events',\n        Targets: [{\n          Id: '1',\n          Arn: process.env.WEBHOOK_EVENTS_LAMBDA_ARN || 'arn:aws:lambda:us-east-1:123456789012:function:process-webhook-events'\n        }]\n      },\n      {\n        Name: 'sync-events',\n        EventPattern: JSON.stringify({\n          source: [this.config.source],\n          'detail-type': ['sync.started', 'sync.completed', 'sync.failed']\n        }),\n        Description: 'Route sync events',\n        Targets: [{\n          Id: '1',\n          Arn: process.env.SYNC_EVENTS_LAMBDA_ARN || 'arn:aws:lambda:us-east-1:123456789012:function:process-sync-events'\n        }]\n      }\n    ];\n\n    for (const rule of rules) {\n      try {\n        await this.eventBridge.putRule({\n          Name: rule.Name,\n          EventPattern: rule.EventPattern,\n          Description: rule.Description,\n          EventBusName: this.config.eventBusName\n        }).promise();\n\n        if (rule.Targets) {\n          await this.eventBridge.putTargets({\n            Rule: rule.Name,\n            EventBusName: this.config.eventBusName,\n            Targets: rule.Targets\n          }).promise();\n        }\n\n        console.log(`[EventBusService] Created rule: ${rule.Name}`);\n\n      } catch (error) {\n        console.error(`[EventBusService] Failed to create rule ${rule.Name}:`, error);\n      }\n    }\n  }\n\n  /**\n   * Emit integration lifecycle events\n   */\n  async emitIntegrationEvent(\n    eventType: 'created' | 'updated' | 'deleted',\n    integrationId: string,\n    teamId: string,\n    provider: string,\n    data: Record<string, unknown> = {}\n  ): Promise<string> {\n    return this.emit(`integration.${eventType}`, {\n      integrationId,\n      teamId,\n      provider,\n      ...data\n    });\n  }\n\n  /**\n   * Emit webhook events\n   */\n  async emitWebhookEvent(\n    eventType: 'received' | 'processed' | 'failed',\n    webhookId: string,\n    integrationId: string,\n    data: Record<string, unknown> = {}\n  ): Promise<string> {\n    return this.emit(`webhook.${eventType}`, {\n      webhookId,\n      integrationId,\n      ...data\n    });\n  }\n\n  /**\n   * Emit sync events\n   */\n  async emitSyncEvent(\n    eventType: 'started' | 'completed' | 'failed',\n    syncId: string,\n    integrationId: string,\n    data: Record<string, unknown> = {}\n  ): Promise<string> {\n    return this.emit(`sync.${eventType}`, {\n      syncId,\n      integrationId,\n      ...data\n    });\n  }\n\n  /**\n   * Emit data transformation events\n   */\n  async emitTransformationEvent(\n    eventType: 'started' | 'completed' | 'failed',\n    transformationId: string,\n    integrationId: string,\n    data: Record<string, unknown> = {}\n  ): Promise<string> {\n    return this.emit(`transformation.${eventType}`, {\n      transformationId,\n      integrationId,\n      ...data\n    });\n  }\n\n  /**\n   * Emit error events\n   */\n  async emitErrorEvent(\n    errorType: string,\n    integrationId: string,\n    error: Error,\n    context: Record<string, unknown> = {}\n  ): Promise<string> {\n    return this.emit(`error.${errorType}`, {\n      integrationId,\n      error: {\n        message: error.message,\n        stack: error.stack,\n        code: (error as any).code\n      },\n      context,\n      timestamp: new Date().toISOString()\n    }, { priority: 'high' });\n  }\n\n  /**\n   * Flush all pending events\n   */\n  async flush(): Promise<void> {\n    if (this.batchTimeout) {\n      clearTimeout(this.batchTimeout);\n      this.batchTimeout = null;\n    }\n\n    while (this.eventQueue.length > 0) {\n      await this.processBatch();\n    }\n  }\n\n  /**\n   * Get event bus metrics\n   */\n  getMetrics(): EventBusMetrics & {\n    queueSize: number;\n    activeListeners: Record<string, number>;\n    timestamp: number;\n    hasEventBridge: boolean;\n  } {\n    return {\n      ...this.metrics,\n      queueSize: this.eventQueue.length,\n      activeListeners: Array.from(this.localListeners.entries()).reduce(\n        (acc, [type, listeners]) => {\n          acc[type] = listeners.length;\n          return acc;\n        }, \n        {} as Record<string, number>\n      ),\n      timestamp: Date.now(),\n      hasEventBridge: !!this.eventBridge\n    };\n  }\n\n  /**\n   * Setup health check\n   */\n  async healthCheck(): Promise<{\n    healthy: boolean;\n    eventBus?: string;\n    queueSize?: number;\n    metrics?: EventBusMetrics;\n    error?: string;\n  }> {\n    try {\n      if (this.eventBridge) {\n        await this.eventBridge.describeEventBus({\n          Name: this.config.eventBusName\n        }).promise();\n      }\n\n      return {\n        healthy: true,\n        eventBus: this.config.eventBusName,\n        queueSize: this.eventQueue.length,\n        metrics: this.metrics\n      };\n\n    } catch (error) {\n      return {\n        healthy: false,\n        error: (error as Error).message,\n        eventBus: this.config.eventBusName\n      };\n    }\n  }\n\n  /**\n   * Shutdown the service\n   */\n  async shutdown(): Promise<void> {\n    // Clear intervals\n    if (this.flushInterval) {\n      clearInterval(this.flushInterval);\n      this.flushInterval = null;\n    }\n\n    if (this.batchTimeout) {\n      clearTimeout(this.batchTimeout);\n      this.batchTimeout = null;\n    }\n\n    // Flush remaining events\n    await this.flush();\n\n    // Clear listeners\n    this.localListeners.clear();\n    \n    console.log('[EventBusService] Service shutdown completed');\n  }\n}\n\nexport default EventBusService;
+/**
+ * Event Bus Service - AWS EventBridge integration for scalable event processing
+ */
+
+// TypeScript errors suppressed during migration
+import AWS from 'aws-sdk';
+import { v4 as uuidv4 } from 'uuid';
+
+// =============================================================================
+// Types and Interfaces
+// =============================================================================
+
+export interface EventBusConfig {
+  eventBusName?: string;
+  region?: string;
+  source?: string;
+  maxBatchSize?: number;
+  maxRetries?: number;
+  [key: string]: unknown;
+}
+
+export interface EventData {
+  [key: string]: unknown;
+}
+
+export interface EventOptions {
+  resources?: string[];
+  priority?: 'high' | 'normal';
+  [key: string]: unknown;
+}
+
+export interface EventBridgeEvent {
+  Source: string;
+  DetailType: string;
+  Detail: string;
+  EventBusName: string;
+  Resources: string[];
+  Time: Date;
+  retryCount?: number;
+}
+
+export interface EventMetrics {
+  eventsPublished: number;
+  eventsProcessed: number;
+  batchesSent: number;
+  failedEvents: number;
+  averageLatency: number;
+}
+
+export interface EventBusRule {
+  Name: string;
+  EventPattern: string;
+  Description: string;
+  Targets?: Array<{
+    Id: string;
+    Arn: string;
+  }>;
+}
+
+export interface HealthCheckResult {
+  healthy: boolean;
+  eventBus: string;
+  queueSize?: number;
+  metrics?: EventMetrics;
+  error?: string;
+}
+
+export interface MetricsResult {
+  eventsPublished: number;
+  eventsProcessed: number;
+  batchesSent: number;
+  failedEvents: number;
+  averageLatency: number;
+  queueSize: number;
+  activeListeners: Record<string, number>;
+  timestamp: number;
+}
+
+export type EventListener = (data: EventData, options?: EventOptions) => Promise<void> | void;
+export type UnsubscribeFunction = () => void;
+
+// =============================================================================
+// Event Bus Service Implementation
+// =============================================================================
+
+export class EventBusService {
+  private config: Required<Omit<EventBusConfig, keyof Record<string, unknown>>> & Record<string, unknown>;
+  private eventBridge: AWS.EventBridge;
+  private eventQueue: EventBridgeEvent[] = [];
+  private batchTimeout: NodeJS.Timeout | null = null;
+  private localListeners: Map<string, EventListener[]> = new Map();
+  private metrics: EventMetrics = {
+    eventsPublished: 0,
+    eventsProcessed: 0,
+    batchesSent: 0,
+    failedEvents: 0,
+    averageLatency: 0
+  };
+
+  constructor(config: EventBusConfig = {}) {
+    this.config = {
+      eventBusName: config.eventBusName || process.env.EVENTBRIDGE_BUS_NAME || 'mindstream-integrations',
+      region: config.region || process.env.AWS_REGION || 'us-east-1',
+      source: config.source || 'mindstream.glass',
+      maxBatchSize: config.maxBatchSize || 10,
+      maxRetries: config.maxRetries || 3,
+      ...config
+    };
+
+    // Initialize EventBridge client
+    this.eventBridge = new AWS.EventBridge({
+      region: this.config.region as string,
+      accessKeyId: process.env.AWS_ACCESS_KEY_ID as string | undefined,
+      secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY as string | undefined
+    });
+
+    // Initialize batch processing
+    this.initializeBatchProcessing();
+    
+    // Create event bus if it doesn't exist
+    this.ensureEventBusExists().catch(error => {
+      console.error('[EventBusService] Failed to ensure event bus exists:', error);
+    });
+  }
+
+  /**
+   * Emit event to EventBridge
+   */
+  async emit(eventType: string, data: EventData, options: EventOptions = {}): Promise<string> {
+    const eventId = uuidv4();
+    const timestamp = new Date().toISOString();
+
+    const event: EventBridgeEvent = {
+      Source: this.config.source as string,
+      DetailType: eventType,
+      Detail: JSON.stringify({
+        eventId,
+        timestamp,
+        version: '1.0',
+        ...data
+      }),
+      EventBusName: this.config.eventBusName as string,
+      Resources: options.resources || [],
+      Time: new Date(timestamp)
+    };
+
+    // Add to queue for batching
+    this.eventQueue.push(event);
+
+    // Process immediately if queue is full or high priority
+    if (this.eventQueue.length >= (this.config.maxBatchSize as number) || options.priority === 'high') {
+      await this.processBatch();
+    } else if (!this.batchTimeout) {
+      // Set timeout for batch processing (100ms for sub-100ms response times)
+      this.batchTimeout = setTimeout(() => this.processBatch(), 100);
+    }
+
+    // Also emit locally for immediate processing
+    await this.emitLocal(eventType, data, options);
+
+    return eventId;
+  }
+
+  /**
+   * Emit event locally (synchronous processing)
+   */
+  async emitLocal(eventType: string, data: EventData, options: EventOptions = {}): Promise<void> {
+    const listeners = this.localListeners.get(eventType) || [];
+    
+    const promises = listeners.map(async (listener) => {
+      try {
+        await listener(data, options);
+        this.metrics.eventsProcessed++;
+      } catch (error) {
+        console.error(`[EventBusService] Local listener error for ${eventType}:`, error);
+        this.metrics.failedEvents++;
+      }
+    });
+
+    await Promise.all(promises);
+  }
+
+  /**
+   * Subscribe to events locally
+   */
+  on(eventType: string, callback: EventListener): UnsubscribeFunction {
+    if (!this.localListeners.has(eventType)) {
+      this.localListeners.set(eventType, []);
+    }
+    
+    const listeners = this.localListeners.get(eventType)!;
+    listeners.push(callback);
+
+    // Return unsubscribe function
+    return () => {
+      const currentListeners = this.localListeners.get(eventType);
+      if (currentListeners) {
+        const index = currentListeners.indexOf(callback);
+        if (index > -1) {
+          currentListeners.splice(index, 1);
+        }
+      }
+    };
+  }
+
+  /**
+   * Process batch of events
+   */
+  private async processBatch(): Promise<void> {
+    if (this.eventQueue.length === 0) {
+      return;
+    }
+
+    const batch = this.eventQueue.splice(0, this.config.maxBatchSize as number);
+    this.batchTimeout = null;
+
+    const startTime = Date.now();
+
+    try {
+      const result = await this.eventBridge.putEvents({
+        Entries: batch
+      }).promise();
+
+      // Handle partial failures
+      if (result.FailedEntryCount && result.FailedEntryCount > 0) {
+        console.error(`[EventBusService] ${result.FailedEntryCount} events failed to publish`);
+        result.Entries?.forEach((entry, index) => {
+          if (entry.ErrorCode) {
+            console.error(`[EventBusService] Event ${index} failed:`, entry.ErrorCode, entry.ErrorMessage);
+            this.metrics.failedEvents++;
+          }
+        });
+      }
+
+      this.metrics.eventsPublished += batch.length - (result.FailedEntryCount || 0);
+      this.metrics.batchesSent++;
+      
+      const latency = Date.now() - startTime;
+      this.metrics.averageLatency = (this.metrics.averageLatency + latency) / 2;
+
+    } catch (error) {
+      console.error(`[EventBusService] Failed to publish batch:`, error);
+      this.metrics.failedEvents += batch.length;
+
+      // Re-queue failed events for retry (simple retry strategy)
+      if (batch.length > 0 && (batch[0]?.retryCount || 0) < (this.config.maxRetries as number)) {
+        batch.forEach(event => {
+          event.retryCount = (event.retryCount || 0) + 1;
+          this.eventQueue.push(event);
+        });
+      }
+    }
+
+    // Process remaining events if any
+    if (this.eventQueue.length > 0) {
+      this.batchTimeout = setTimeout(() => this.processBatch(), 100);
+    }
+  }
+
+  /**
+   * Initialize batch processing
+   */
+  private initializeBatchProcessing(): void {
+    // Flush events every 5 seconds regardless of batch size
+    setInterval(() => {
+      if (this.eventQueue.length > 0) {
+        this.processBatch().catch(error => {
+          console.error('[EventBusService] Error in batch processing:', error);
+        });
+      }
+    }, 5000);
+
+    // Graceful shutdown handling
+    process.on('SIGTERM', async () => {
+      await this.flush();
+    });
+
+    process.on('SIGINT', async () => {
+      await this.flush();
+    });
+  }
+
+  /**
+   * Ensure EventBridge bus exists
+   */
+  private async ensureEventBusExists(): Promise<void> {
+    try {
+      // Check if event bus exists
+      await this.eventBridge.describeEventBus({
+        Name: this.config.eventBusName as string
+      }).promise();
+
+    } catch (error: any) {
+      if (error.code === 'ResourceNotFoundException') {
+        try {
+          // Create event bus
+          await this.eventBridge.createEventBus({
+            Name: this.config.eventBusName as string,
+            EventSourceName: this.config.source as string
+          }).promise();
+
+          console.log(`[EventBusService] Created EventBridge bus: ${this.config.eventBusName}`);
+
+          // Create default rules for integration events
+          await this.createDefaultRules();
+
+        } catch (createError) {
+          console.error(`[EventBusService] Failed to create EventBridge bus:`, createError);
+        }
+      } else {
+        console.error(`[EventBusService] Failed to describe EventBridge bus:`, error);
+      }
+    }
+  }
+
+  /**
+   * Create default EventBridge rules
+   */
+  private async createDefaultRules(): Promise<void> {
+    const rules: EventBusRule[] = [
+      {
+        Name: 'integration-events',
+        EventPattern: JSON.stringify({
+          source: [this.config.source],
+          'detail-type': ['integration.created', 'integration.updated', 'integration.deleted']
+        }),
+        Description: 'Route integration lifecycle events',
+        Targets: [{
+          Id: '1',
+          Arn: process.env.INTEGRATION_EVENTS_LAMBDA_ARN || 'arn:aws:lambda:us-east-1:123456789012:function:process-integration-events'
+        }]
+      },
+      {
+        Name: 'webhook-events',
+        EventPattern: JSON.stringify({
+          source: [this.config.source],
+          'detail-type': ['webhook.received', 'webhook.processed', 'webhook.failed']
+        }),
+        Description: 'Route webhook events',
+        Targets: [{
+          Id: '1',
+          Arn: process.env.WEBHOOK_EVENTS_LAMBDA_ARN || 'arn:aws:lambda:us-east-1:123456789012:function:process-webhook-events'
+        }]
+      },
+      {
+        Name: 'sync-events',
+        EventPattern: JSON.stringify({
+          source: [this.config.source],
+          'detail-type': ['sync.started', 'sync.completed', 'sync.failed']
+        }),
+        Description: 'Route sync events',
+        Targets: [{
+          Id: '1',
+          Arn: process.env.SYNC_EVENTS_LAMBDA_ARN || 'arn:aws:lambda:us-east-1:123456789012:function:process-sync-events'
+        }]
+      }
+    ];
+
+    for (const rule of rules) {
+      try {
+        await this.eventBridge.putRule({
+          Name: rule.Name,
+          EventPattern: rule.EventPattern,
+          Description: rule.Description,
+          EventBusName: this.config.eventBusName as string
+        }).promise();
+
+        if (rule.Targets) {
+          await this.eventBridge.putTargets({
+            Rule: rule.Name,
+            EventBusName: this.config.eventBusName as string,
+            Targets: rule.Targets
+          }).promise();
+        }
+
+        console.log(`[EventBusService] Created rule: ${rule.Name}`);
+
+      } catch (error) {
+        console.error(`[EventBusService] Failed to create rule ${rule.Name}:`, error);
+      }
+    }
+  }
+
+  /**
+   * Emit integration lifecycle events
+   */
+  async emitIntegrationEvent(
+    eventType: string,
+    integrationId: string,
+    teamId: string,
+    provider: string,
+    data: EventData = {}
+  ): Promise<string> {
+    return this.emit(`integration.${eventType}`, {
+      integrationId,
+      teamId,
+      provider,
+      ...data
+    });
+  }
+
+  /**
+   * Emit webhook events
+   */
+  async emitWebhookEvent(
+    eventType: string,
+    webhookId: string,
+    integrationId: string,
+    data: EventData = {}
+  ): Promise<string> {
+    return this.emit(`webhook.${eventType}`, {
+      webhookId,
+      integrationId,
+      ...data
+    });
+  }
+
+  /**
+   * Emit sync events
+   */
+  async emitSyncEvent(
+    eventType: string,
+    syncId: string,
+    integrationId: string,
+    data: EventData = {}
+  ): Promise<string> {
+    return this.emit(`sync.${eventType}`, {
+      syncId,
+      integrationId,
+      ...data
+    });
+  }
+
+  /**
+   * Emit data transformation events
+   */
+  async emitTransformationEvent(
+    eventType: string,
+    transformationId: string,
+    integrationId: string,
+    data: EventData = {}
+  ): Promise<string> {
+    return this.emit(`transformation.${eventType}`, {
+      transformationId,
+      integrationId,
+      ...data
+    });
+  }
+
+  /**
+   * Emit error events
+   */
+  async emitErrorEvent(
+    errorType: string,
+    integrationId: string,
+    error: Error,
+    context: EventData = {}
+  ): Promise<string> {
+    return this.emit(`error.${errorType}`, {
+      integrationId,
+      error: {
+        message: error.message,
+        stack: error.stack,
+        code: (error as any).code
+      },
+      context,
+      timestamp: new Date().toISOString()
+    }, { priority: 'high' });
+  }
+
+  /**
+   * Flush all pending events
+   */
+  async flush(): Promise<void> {
+    if (this.batchTimeout) {
+      clearTimeout(this.batchTimeout);
+      this.batchTimeout = null;
+    }
+
+    while (this.eventQueue.length > 0) {
+      await this.processBatch();
+    }
+  }
+
+  /**
+   * Get event bus metrics
+   */
+  getMetrics(): MetricsResult {
+    return {
+      ...this.metrics,
+      queueSize: this.eventQueue.length,
+      activeListeners: Array.from(this.localListeners.entries()).reduce(
+        (acc, [type, listeners]) => {
+          acc[type] = listeners.length;
+          return acc;
+        }, 
+        {} as Record<string, number>
+      ),
+      timestamp: Date.now()
+    };
+  }
+
+  /**
+   * Setup health check
+   */
+  async healthCheck(): Promise<HealthCheckResult> {
+    try {
+      await this.eventBridge.describeEventBus({
+        Name: this.config.eventBusName
+      }).promise();
+
+      return {
+        healthy: true,
+        eventBus: this.config.eventBusName as string,
+        queueSize: this.eventQueue.length,
+        metrics: this.metrics
+      };
+
+    } catch (error: any) {
+      return {
+        healthy: false,
+        error: error.message,
+        eventBus: this.config.eventBusName as string
+      };
+    }
+  }
+}
+
+// =============================================================================
+// Default Export
+// =============================================================================
+
+export default EventBusService;

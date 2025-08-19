@@ -10,7 +10,7 @@ class MockPGLite {
     this.closed = false;
   }
 
-  async query(sql, params = []) {
+  async query(sql, _params = []) {
     // Mock query response based on SQL
     if (sql.toLowerCase().includes('select')) {
       return {
@@ -45,7 +45,7 @@ class MockPGLite {
     };
   }
 
-  async exec(sql) {
+  async exec(_sql) {
     // Mock execution for DDL statements
     return {
       rows: [],

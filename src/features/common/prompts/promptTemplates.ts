@@ -34,7 +34,7 @@ export type PromptProfile =
 /**
  * Registry of all prompt profiles with their template structures
  */
-export interface ProfilePrompts {
+export type ProfilePrompts = {
   [K in PromptProfile]: PromptParts;
 }
 
@@ -477,7 +477,7 @@ export function getPromptTemplate(profile: PromptProfile): PromptParts | null {
  * @returns Validated prompt template
  */
 export function createCustomTemplate(template: Partial<PromptParts>): PromptParts {
-  const defaultTemplate = profilePrompts.interview;
+  const defaultTemplate = profilePrompts['interview'];
   
   return {
     intro: template.intro || defaultTemplate.intro,

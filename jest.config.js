@@ -11,6 +11,8 @@ module.exports = {
   testMatch: [
     '**/tests/integration/**/*.test.{js,ts}',
     '**/tests/e2e/**/*.test.{js,ts}',
+    '**/tests/__tests__/**/*.test.{js,ts}',
+    '**/tests/examples/**/*.test.{js,ts}',
     '**/?(*.)+(spec|test).{js,ts}'
   ],
   
@@ -39,7 +41,8 @@ module.exports = {
   
   // Setup files
   setupFilesAfterEnv: [
-    '<rootDir>/tests/setup.js'
+    '<rootDir>/tests/setup.ts',
+    '<rootDir>/tests/utils/test-environment-setup.ts'
   ],
   
   // Module name mapping for better imports
@@ -49,18 +52,19 @@ module.exports = {
     '^@ui/(.*)$': '<rootDir>/src/ui/$1',
     '^@bridge/(.*)$': '<rootDir>/src/bridge/$1',
     '^@tests/(.*)$': '<rootDir>/tests/$1',
-    // Use mocks for all packages to avoid build issues
-    '^@mindstream/types$': '<rootDir>/tests/mocks/types.js',
-    '^@mindstream/types/(.*)$': '<rootDir>/tests/mocks/types.js',
-    '^@mindstream/validation$': '<rootDir>/tests/mocks/validation.js',
-    '^@mindstream/validation/(.*)$': '<rootDir>/tests/mocks/validation.js',
-    '^@mindstream/ipc$': '<rootDir>/tests/mocks/ipc.js',
-    '^@mindstream/ipc/(.*)$': '<rootDir>/tests/mocks/ipc.js',
-    '^@mindstream/database$': '<rootDir>/tests/mocks/database.js',
-    '^@mindstream/database/(.*)$': '<rootDir>/tests/mocks/database.js',
+    '^@test-utils/(.*)$': '<rootDir>/tests/utils/$1',
+    // Map packages to source files for testing
+    '^@mindstream/types$': '<rootDir>/packages/types/src/index.ts',
+    '^@mindstream/types/(.*)$': '<rootDir>/packages/types/src/$1.ts',
+    '^@mindstream/validation$': '<rootDir>/packages/validation/src/index.ts',
+    '^@mindstream/validation/(.*)$': '<rootDir>/packages/validation/src/$1.ts',
+    '^@mindstream/ipc$': '<rootDir>/packages/ipc/src/index.ts',
+    '^@mindstream/ipc/(.*)$': '<rootDir>/packages/ipc/src/$1.ts',
+    '^@mindstream/database$': '<rootDir>/packages/database/src/index.ts',
+    '^@mindstream/database/(.*)$': '<rootDir>/packages/database/src/$1.ts',
     // Mock Electron modules
     '^electron$': '<rootDir>/tests/mocks/electron.js',
-    // Mock PGLite and Supabase
+    // Mock PGLite and Supabase - conditionally based on environment
     '^@electric-sql/pglite$': '<rootDir>/tests/mocks/pglite.js',
     '^@supabase/supabase-js$': '<rootDir>/tests/mocks/supabase.js',
     // Mock OfflineSyncQueue to prevent timer issues
@@ -114,7 +118,9 @@ module.exports = {
       tsconfig: {
         module: 'commonjs',
         target: 'es2022',
-        moduleResolution: 'node'
+        moduleResolution: 'node',
+        esModuleInterop: true,
+        allowSyntheticDefaultImports: true
       }
     }
   },
@@ -133,7 +139,7 @@ module.exports = {
   
   // Ignore transformation for specific patterns
   transformIgnorePatterns: [
-    'node_modules/(?!(.*\\.mjs$))'
+    'node_modules/(?!(@mindstream|.*\\.mjs$))'
   ],
   
   // Clear mocks between tests
@@ -161,22 +167,22 @@ module.exports = {
   projects: [
     {
       displayName: 'Unit Tests',
-      testMatch: ['**/__tests__/unit/**/*.test.js', '**/*.unit.test.js']
+      testMatch: ['**/__tests__/unit/**/*.test.{js,ts}', '**/*.unit.test.{js,ts}']
     },
     {
       displayName: 'Integration Tests', 
       testMatch: [
-        '**/__tests__/integration/**/*.test.js', 
-        '**/tests/integration/**/*.test.js',
-        '**/*.integration.test.js'
+        '**/__tests__/integration/**/*.test.{js,ts}', 
+        '**/tests/integration/**/*.test.{js,ts}',
+        '**/*.integration.test.{js,ts}'
       ]
     },
     {
       displayName: 'E2E Tests',
       testMatch: [
-        '**/__tests__/e2e/**/*.test.js',
-        '**/tests/e2e/**/*.test.js', 
-        '**/*.e2e.test.js'
+        '**/__tests__/e2e/**/*.test.{js,ts}',
+        '**/tests/e2e/**/*.test.{js,ts}', 
+        '**/*.e2e.test.{js,ts}'
       ]
     }
   ]

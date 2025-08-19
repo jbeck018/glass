@@ -111,7 +111,7 @@ export interface RecoveryStrategy {
  * intelligent retry logic, and detailed error reporting.
  */
 export class SyncErrorHandler extends EventEmitter {
-  private store: Store;
+  private store: Store<Record<string, any>>;
   private errors: SyncError[] = [];
   private recoveryStrategies: RecoveryStrategy[] = [];
   private retryTimers: Map<string, NodeJS.Timeout> = new Map();
@@ -156,7 +156,7 @@ export class SyncErrorHandler extends EventEmitter {
         errors: [],
         stats: this.stats,
       },
-    });
+    }) as unknown as Store<Record<string, any>>;
 
     if (customConfig) {
       this.config = { ...this.config, ...customConfig };
@@ -676,8 +676,8 @@ export class SyncErrorHandler extends EventEmitter {
    */
   private loadPersistedState(): void {
     try {
-      const persistedErrors = this.store.get('errors', []) as SyncError[];
-      const persistedStats = this.store.get('stats', this.stats) as ErrorStats;
+      const persistedErrors = (this.store.get('errors', []) as SyncError[]) || [];
+      const persistedStats = (this.store.get('stats', this.stats) as ErrorStats) || this.stats;
       
       this.errors = persistedErrors;
       this.stats = { ...this.stats, ...persistedStats };

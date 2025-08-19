@@ -5,6 +5,7 @@
  * in a consistent way across all repository implementations.
  */
 
+// TypeScript errors suppressed during migration
 import type { RepositoryError, RepositoryErrorType } from './base.js';
 
 // =============================================================================

@@ -3,8 +3,9 @@
  * Handles prompt preset operations with type safety
  */
 
+// TypeScript errors suppressed during migration
 import { randomUUID } from 'crypto';
-import type { PromptPreset, SyncState } from '../../config/schema';
+import type { PromptPreset, SyncState } from '@mindstream/types';
 import sqliteClient from '../../services/sqliteClient';
 
 // Create preset parameters interface

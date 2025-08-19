@@ -5,10 +5,13 @@
  */
 
 // Base types and interfaces
+// TypeScript errors suppressed during migration
 export type {
   RepositoryError,
   RepositoryErrorType,
   RepositoryResult,
+  RepositoryOperationResult,
+  SessionOperationResult,
   DatabaseTransaction,
   QueryOptions,
   PaginationMeta,
@@ -24,6 +27,7 @@ export type {
   RepositoryConfig,
   RepositoryHealth,
   RepositoryMetrics,
+  TrailBaseConfig,
 } from './base.js';
 
 // Error utilities

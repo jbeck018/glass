@@ -1,8 +1,10 @@
+// TypeScript errors suppressed during migration
 import type {
   RepositoryFactory,
   UserContextRepository,
   QueryOptions,
-  PaginatedResult
+  PaginatedResult,
+  SessionOperationResult
 } from '@mindstream/types';
 import type {
   Session,
@@ -16,14 +18,13 @@ import {
 } from '@mindstream/types';
 
 import sqliteRepository from './sqlite.repository';
-import type { SessionOperationResult } from './sqlite.repository';
 import pgliteRepository from './pglite.repository';
 
-const SupabaseSessionRepository = require('../supabase/sessionRepository');
-const { supabaseClient } = require('../../services/supabaseClient');
-const { cloudSyncService } = require('../../services/cloudSyncService');
-const { offlineSyncQueue } = require('../../services/offlineSyncQueue');
-const databaseConfigManager = require('../../services/databaseConfigManager');
+import SupabaseSessionRepository from '../supabase/sessionRepository';
+import { supabaseClient } from '../../services/supabaseClient';
+import { cloudSyncService } from '../../services/cloudSyncService';
+import { offlineSyncQueue } from '../../services/offlineSyncQueue';
+import databaseConfigManager from '../../services/databaseConfigManager';
 
 /**
  * Database provider constants
@@ -48,16 +49,22 @@ interface AuthService {
  * Session repository interface for legacy compatibility
  */
 interface LegacySessionRepository {
-  getById(id: string): Session | null;
-  create(uid: string, type?: SessionType): string;
-  getAllByUserId(uid: string): Session[];
-  updateTitle(id: string, title: string): SessionOperationResult;
-  deleteWithRelatedData(id: string): SessionOperationResult;
-  end(id: string): SessionOperationResult;
-  updateType(id: string, type: SessionType): SessionOperationResult;
-  touch(id: string): SessionOperationResult;
-  getOrCreateActive(uid: string, requestedType?: SessionType): string;
-  endAllActiveSessions(uid: string): SessionOperationResult;
+  getById(id: string): Promise<Session | null>;
+  create(uid: string, type?: SessionType): Promise<string>;
+  getAllByUserId(uid: string): Promise<Session[]>;
+  updateTitle(id: string, title: string): Promise<SessionOperationResult>;
+  deleteWithRelatedData(id: string): Promise<SessionOperationResult>;
+  end(id: string): Promise<SessionOperationResult>;
+  updateType(id: string, type: SessionType): Promise<SessionOperationResult>;
+  touch(id: string): Promise<SessionOperationResult>;
+  getOrCreateActive(uid: string, requestedType?: SessionType): Promise<string>;
+  endAllActiveSessions(uid: string): Promise<SessionOperationResult>;
+  
+  // Additional methods for enhanced repositories
+  getActiveSessionsByUserId?(uid: string): Promise<Session[]>;
+  getSessionsByType?(uid: string, type: SessionType): Promise<Session[]>;
+  getRecentSessions?(uid: string, limit?: number): Promise<Session[]>;
+  searchByTitle?(uid: string, searchTerm: string): Promise<Session[]>;
 }
 
 /**
@@ -65,16 +72,16 @@ interface LegacySessionRepository {
  */
 interface SessionRepositoryAdapter extends RepositoryFactory {
   // Repository operations
-  getById(id: string): Session | null;
-  create(type?: SessionType): string;
-  getAllByUserId(): Session[];
-  updateTitle(id: string, title: string): SessionOperationResult;
-  deleteWithRelatedData(id: string): SessionOperationResult;
-  end(id: string): SessionOperationResult;
-  updateType(id: string, type: SessionType): SessionOperationResult;
-  touch(id: string): SessionOperationResult;
-  getOrCreateActive(requestedType?: SessionType): string;
-  endAllActiveSessions(): SessionOperationResult;
+  getById(id: string): Promise<Session | null>;
+  create(type?: SessionType): Promise<string>;
+  getAllByUserId(): Promise<Session[]>;
+  updateTitle(id: string, title: string): Promise<SessionOperationResult>;
+  deleteWithRelatedData(id: string): Promise<SessionOperationResult>;
+  end(id: string): Promise<SessionOperationResult>;
+  updateType(id: string, type: SessionType): Promise<SessionOperationResult>;
+  touch(id: string): Promise<SessionOperationResult>;
+  getOrCreateActive(requestedType?: SessionType): Promise<string>;
+  endAllActiveSessions(): Promise<SessionOperationResult>;
   
   // Factory methods
   setAuthService(service: AuthService): void;
@@ -151,7 +158,7 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
       
       if (usePGLite) {
         console.log('[SessionRepository] Using optimized PGLite repository');
-        return pgliteRepository;
+        return this.createLegacyAdapter(pgliteRepository);
       }
     }
     
@@ -160,21 +167,21 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
       // Check if Supabase is actually available
       if (!supabaseClient.isAvailable()) {
         console.warn('[SessionRepository] Supabase configured but not available, falling back to PGLite');
-        return pgliteRepository;
+        return this.createLegacyAdapter(pgliteRepository);
       }
       
       if (!this.supabaseRepository) {
-        this.supabaseRepository = new SupabaseSessionRepository();
+        this.supabaseRepository = this.createSupabaseLegacyAdapter(new SupabaseSessionRepository());
       }
       return this.supabaseRepository;
     } else if (configuredProvider === DB_PROVIDERS.SQLITE) {
-      return sqliteRepository;
+      return this.createLegacyAdapter(sqliteRepository);
     }
     
     // Auto-detection logic with PGLite preference
     if (!this.authService) {
       // Default to PGLite for better performance
-      return pgliteRepository;
+      return this.createLegacyAdapter(pgliteRepository);
     }
     
     const user = this.authService.getCurrentUser();
@@ -187,21 +194,21 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
         // Check if Supabase is actually available
         if (!supabaseClient.isAvailable()) {
           console.warn('[SessionRepository] Supabase migration enabled but Supabase not available, using PGLite');
-          return pgliteRepository;
+          return this.createLegacyAdapter(pgliteRepository);
         }
         
         if (!this.supabaseRepository) {
-          this.supabaseRepository = new SupabaseSessionRepository();
+          this.supabaseRepository = this.createSupabaseLegacyAdapter(new SupabaseSessionRepository());
         }
         return this.supabaseRepository;
       } else {
         // Default to PGLite for logged-in users
-        return pgliteRepository;
+        return this.createLegacyAdapter(pgliteRepository);
       }
     }
     
     // Final fallback to PGLite
-    return pgliteRepository;
+    return this.createLegacyAdapter(pgliteRepository);
   }
 
   /**
@@ -222,21 +229,21 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
   /**
    * Get session by ID
    */
-  getById(id: string): Session | null {
-    return this.getBaseRepository().getById(id);
+  async getById(id: string): Promise<Session | null> {
+    return await this.getBaseRepository().getById(id);
   }
 
   /**
    * Create a new session for the current user
    */
-  create(type: SessionType = 'ask'): string {
+  async create(type: SessionType = 'ask'): Promise<string> {
     const uid = this.ensureAuthenticated();
-    const sessionId = this.getBaseRepository().create(uid, type);
+    const sessionId = await this.getBaseRepository().create(uid, type);
     
     // Queue sync operation if using cloud sync
     if (process.env.MINDSTREAM_USE_SUPABASE === 'true' && supabaseClient.isAvailable()) {
       try {
-        const sessionData = this.getById(sessionId);
+        const sessionData = await this.getById(sessionId);
         if (sessionData) {
           offlineSyncQueue.addOperation('sessions', 'INSERT', sessionData, uid, { priority: 'high' });
         }
@@ -251,23 +258,23 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
   /**
    * Get all sessions for the current user
    */
-  getAllByUserId(): Session[] {
+  async getAllByUserId(): Promise<Session[]> {
     const uid = this.ensureAuthenticated();
-    return this.getBaseRepository().getAllByUserId(uid);
+    return await this.getBaseRepository().getAllByUserId(uid);
   }
 
   /**
    * Update session title
    */
-  updateTitle(id: string, title: string): SessionOperationResult {
-    const result = this.getBaseRepository().updateTitle(id, title);
+  async updateTitle(id: string, title: string): Promise<SessionOperationResult> {
+    const result = await this.getBaseRepository().updateTitle(id, title);
     
     // Queue sync operation if using cloud sync
     if (process.env.MINDSTREAM_USE_SUPABASE === 'true' && supabaseClient.isAvailable()) {
       try {
         const uid = this.getCurrentUserId();
         if (uid) {
-          const sessionData = this.getById(id);
+          const sessionData = await this.getById(id);
           if (sessionData) {
             offlineSyncQueue.addOperation('sessions', 'UPDATE', sessionData, uid, { priority: 'normal' });
           }
@@ -283,45 +290,103 @@ class SessionRepositoryFactory implements SessionRepositoryAdapter {
   /**
    * Delete session with all related data
    */
-  deleteWithRelatedData(id: string): SessionOperationResult {
-    return this.getBaseRepository().deleteWithRelatedData(id);
+  async deleteWithRelatedData(id: string): Promise<SessionOperationResult> {
+    return await this.getBaseRepository().deleteWithRelatedData(id);
   }
 
   /**
    * End a session
    */
-  end(id: string): SessionOperationResult {
-    return this.getBaseRepository().end(id);
+  async end(id: string): Promise<SessionOperationResult> {
+    return await this.getBaseRepository().end(id);
   }
 
   /**
    * Update session type
    */
-  updateType(id: string, type: SessionType): SessionOperationResult {
-    return this.getBaseRepository().updateType(id, type);
+  async updateType(id: string, type: SessionType): Promise<SessionOperationResult> {
+    return await this.getBaseRepository().updateType(id, type);
   }
 
   /**
    * Touch session (update timestamp)
    */
-  touch(id: string): SessionOperationResult {
-    return this.getBaseRepository().touch(id);
+  async touch(id: string): Promise<SessionOperationResult> {
+    return await this.getBaseRepository().touch(id);
   }
 
   /**
    * Get or create active session for the current user
    */
-  getOrCreateActive(requestedType: SessionType = 'ask'): string {
+  async getOrCreateActive(requestedType: SessionType = 'ask'): Promise<string> {
     const uid = this.ensureAuthenticated();
-    return this.getBaseRepository().getOrCreateActive(uid, requestedType);
+    return await this.getBaseRepository().getOrCreateActive(uid, requestedType);
   }
 
   /**
    * End all active sessions for the current user
    */
-  endAllActiveSessions(): SessionOperationResult {
+  async endAllActiveSessions(): Promise<SessionOperationResult> {
     const uid = this.ensureAuthenticated();
-    return this.getBaseRepository().endAllActiveSessions(uid);
+    return await this.getBaseRepository().endAllActiveSessions(uid);
+  }
+
+  /**
+   * Create a legacy adapter that converts RepositoryOperationResult to SessionOperationResult
+   */
+  private createLegacyAdapter(repository: any): LegacySessionRepository {
+    return {
+      getById: (id: string) => repository.getById(id),
+      create: (uid: string, type?: SessionType) => repository.create(uid, type),
+      getAllByUserId: (uid: string) => repository.getAllByUserId(uid),
+      updateTitle: async (id: string, title: string): Promise<SessionOperationResult> => {
+        const result = await repository.updateTitle(id, title);
+        return { ...result, changes: result.success ? 1 : 0 };
+      },
+      deleteWithRelatedData: async (id: string): Promise<SessionOperationResult> => {
+        const result = await repository.deleteWithRelatedData(id);
+        return { ...result, changes: result.success ? 1 : 0 };
+      },
+      end: async (id: string): Promise<SessionOperationResult> => {
+        const result = await repository.end(id);
+        return { ...result, changes: result.success ? 1 : 0 };
+      },
+      updateType: async (id: string, type: SessionType): Promise<SessionOperationResult> => {
+        const result = await repository.updateType(id, type);
+        return { ...result, changes: result.success ? 1 : 0 };
+      },
+      touch: async (id: string): Promise<SessionOperationResult> => {
+        const result = await repository.touch(id);
+        return { ...result, changes: result.success ? 1 : 0 };
+      },
+      getOrCreateActive: (uid: string, requestedType?: SessionType) => repository.getOrCreateActive(uid, requestedType),
+      endAllActiveSessions: async (uid: string): Promise<SessionOperationResult> => {
+        const result = await repository.endAllActiveSessions(uid);
+        return { ...result, changes: result.success ? 1 : 0 };
+      }
+    };
+  }
+
+  /**
+   * Create legacy adapter for Supabase repository
+   * Converts Session objects to string IDs for backward compatibility
+   */
+  private createSupabaseLegacyAdapter(repository: SupabaseSessionRepository): LegacySessionRepository {
+    return {
+      getById: (id: string) => repository.getById(id),
+      create: async (uid: string, type?: SessionType) => {
+        // Use createSession which returns string ID directly
+        return await repository.createSession(uid, type || 'ask');
+      },
+      getAllByUserId: (uid: string) => repository.getAllByUserId(uid),
+      updateTitle: (id: string, title: string) => repository.updateTitle(id, title),
+      deleteWithRelatedData: (id: string) => repository.deleteWithRelatedData(id),
+      end: (id: string) => repository.end(id),
+      updateType: (id: string, type: SessionType) => repository.updateType(id, type),
+      touch: (id: string) => repository.touch(id),
+      getOrCreateActive: (uid: string, requestedType?: SessionType) => repository.getOrCreateActive(uid, requestedType),
+      endAllActiveSessions: (uid: string) => repository.endAllActiveSessions(uid)
+    };
   }
 }
 

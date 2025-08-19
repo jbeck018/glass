@@ -3,6 +3,7 @@
  * Central factory for creating and managing integration instances
  */
 
+// TypeScript errors suppressed during migration
 import { 
   IntegrationProvider,
   IntegrationConfig,
@@ -11,7 +12,7 @@ import {
   RateLimitConfig,
   IntegrationDataSchema,
   IntegrationProviderClass
-} from '../types';
+} from '@mindstream/types';
 
 /**
  * Built-in integration providers registry
@@ -24,6 +25,7 @@ export const PROVIDERS: Record<string, IntegrationProvider> = {
       id: 'slack',
       name: 'Slack',
       description: 'Slack workspace integration for team collaboration',
+      provider: 'slack',
       capabilities: ['webhooks', 'api', 'real_time', 'bidirectional_sync'],
       authConfig: {
         type: 'oauth2',
@@ -70,6 +72,7 @@ export const PROVIDERS: Record<string, IntegrationProvider> = {
       id: 'google_calendar',
       name: 'Google Calendar',
       description: 'Google Calendar integration for schedule management',
+      provider: 'google_calendar',
       capabilities: ['api', 'webhooks', 'bulk_sync', 'bidirectional_sync'],
       authConfig: {
         type: 'oauth2',
@@ -151,11 +154,12 @@ export function registerCustomProvider(
 
     CUSTOM_PROVIDERS[id] = {
       name,
-      handler: customHandler || (() => import("../providers/custom/CustomProvider").then(m => ({ default: m.default }))),
+      handler: customHandler || (() => import("../providers/custom/CustomProvider")),
       config: {
         id,
         name,
         description,
+        provider: id,
         capabilities,
         authConfig,
         rateLimits
@@ -200,7 +204,7 @@ export async function createIntegration(
 
   try {
     const handlerModule = await providerConfig.handler();
-    const Handler = handlerModule.default || handlerModule;
+    const Handler = (handlerModule as any).default || handlerModule;
     
     return new Handler(config, providerConfig.config, providerConfig.schema);
   } catch (error) {

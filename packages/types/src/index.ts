@@ -7,16 +7,193 @@
  */
 
 // Database types
+// TypeScript errors suppressed during migration
 export * from './database/schema';
 
 // Repository types
 export * from './repository/index';
+export * from './repository/errors';
+
+// Integration types - selective exports to avoid conflicts
+export type {
+  IntegrationCapability,
+  IntegrationStatus,
+  AuthenticationType,
+  SyncType,
+  ProcessingStatus,
+  RateLimitAlgorithm,
+  WebhookEventCategory,
+  TransformationOperation,
+  IntegrationConfig,
+  AuthenticationConfig,
+  RateLimitConfig,
+  WebhookConfig,
+  SyncConfig,
+  IntegrationDataSchema,
+  EntitySchema,
+  FieldSchema,
+  RelationshipSchema,
+  TransformationSchema,
+  ValidationRule,
+  IntegrationProvider,
+  IntegrationProviderClass,
+  ConnectionTestResult,
+  RecordBatch,
+  IntegrationRecord,
+  WebhookProcessingResult,
+  OperationResult,
+  ProcessingError,
+  BulkExportJob,
+  BulkJobStatus,
+  BulkDataResult,
+  BatchProcessingResult,
+  ProviderMetrics,
+  IntegrationServiceConfig,
+  TemporalConfig,
+  AWSConfig,
+  WebhookServiceConfig,
+  EventBusServiceConfig,
+  RateLimitServiceConfig,
+  SyncWorkflowConfig,
+  SyncSession,
+  SyncStatistics,
+  WebhookProcessingConfig,
+  WebhookProcessingSession,
+  WebhookProcessingInput,
+  WebhookBatch,
+  WebhookBatchResult,
+  WorkflowRetryPolicy,
+  ActivityContext,
+  EventBusMessage,
+  WebhookDelivery,
+  RateLimitState,
+  RateLimitResult,
+  ArchitectureConfiguration,
+  AWSArchitectureConfig,
+  TemporalArchitectureConfig,
+  RateLimitingArchitectureConfig,
+  CachingArchitectureConfig,
+  CacheLevel,
+  PerformanceArchitectureConfig,
+  SecurityArchitectureConfig,
+  ProviderArchitectureConfig,
+  ProviderCategoryConfig,
+  ScalingArchitectureConfig,
+  HorizontalScalingConfig,
+  CostOptimizationConfig,
+  ObservabilityConfig,
+  DevelopmentConfig,
+  WebhookEndpointsTable,
+  IntegrationSyncTokensTable,
+  IntegrationFieldMappingsTable,
+  IntegrationProviderConfigsTable,
+  WebhookEndpoint,
+  NewWebhookEndpoint,
+  WebhookEndpointUpdate,
+  IntegrationSyncToken,
+  NewIntegrationSyncToken,
+  IntegrationSyncTokenUpdate,
+  IntegrationFieldMapping,
+  NewIntegrationFieldMapping,
+  IntegrationFieldMappingUpdate,
+  IntegrationProviderConfig,
+  NewIntegrationProviderConfig,
+  IntegrationProviderConfigUpdate,
+  IntegrationFactory,
+  ActivityFunction,
+  WorkflowFunction,
+  EventHandler,
+  ServiceInterface,
+  SyncMapping,
+  SyncEntity,
+  SyncConflict,
+  SyncBatch,
+  SyncCheckpoint,
+  WebhookValidationResult,
+  DuplicateCheckInput,
+  DuplicateCheckResult
+} from './integrations/index';
+
+// Export integration event with alias to avoid conflict
+export type { IntegrationEvent as IntegrationEventType } from './integrations/index';
 
 // IPC communication types
 export * from './ipc/channels';
 
-// AI provider types
-export * from './ai/providers';
+// AI provider types - selective exports to avoid conflicts  
+export type {
+  BaseProviderConfig,
+  ProviderStatus,
+  ModelInfo,
+  ProviderHealthCheck,
+  LLMMessage,
+  LLMRequest,
+  LLMResponse,
+  LLMStreamChunk,
+  LLMProvider,
+  OpenAIConfig,
+  OpenAIFunction,
+  OpenAIRequest,
+  AnthropicConfig,
+  AnthropicRequest,
+  GeminiConfig,
+  GeminiSafetySettings,
+  GeminiRequest,
+  OllamaConfig,
+  OllamaModelInfo,
+  OllamaRequest,
+  OllamaProvider,
+  AudioFormat,
+  STTRequest,
+  TranscriptionSegment,
+  STTResponse,
+  STTStreamChunk,
+  STTProvider,
+  DeepgramConfig,
+  DeepgramRequest,
+  DeepgramResponse,
+  WhisperConfig,
+  WhisperModelInfo,
+  WhisperRequest,
+  WhisperProvider,
+  CustomProviderConfig,
+  ProviderFactory,
+  ProviderState,
+  ProviderConfigUpdate,
+  ModelSelection,
+  ProviderEventMap,
+  ProviderManager,
+  FactoryModelOption,
+  FactoryProviderConfig,
+  FactoryProviderRegistry,
+  ProviderClass,
+  ProviderValidationResult,
+  FactoryContentPart,
+  FactoryChatMessage,
+  FactorySTTOptions,
+  FactorySTTCallbacks,
+  FactorySTTMessage,
+  FactorySTTSession,
+  FactoryLLMOptions,
+  FactoryLLMResponse,
+  FactoryChatResponse,
+  FactoryLLMProvider,
+  FactoryStreamingLLMProvider,
+  AvailableProviders,
+  AIProviderFactory,
+  HealthMonitoringConfig,
+  HealthSummary,
+  ProviderHealthStatus,
+  InstallationProgress,
+  LocalServiceStatus,
+  ProviderEvents,
+  TypedProviderEventEmitter,
+  ProviderResult,
+  AsyncProviderOperation
+} from './ai/providers';
+
+// Export ProviderType with alias to avoid conflict
+export type { ProviderType as AIProviderType } from './ai/providers';
 
 // Team collaboration types
 export {
@@ -25,6 +202,7 @@ export {
   type TeamInvitation,
   type TeamSettings,
   type TeamStatus,
+  type TeamStats,
   type TeamActivityLog,
   type TeamNotification,
   type CollaborationEvent,
@@ -38,6 +216,15 @@ export {
   type PermissionAction,
   type PermissionCheckRequest,
   type PermissionCheckResult,
+  // Missing analytics types
+  type TeamActivityMetrics,
+  type UsageAnalytics,
+  type CollaborationAnalytics,
+  // Missing collaboration types
+  type CollaborationParticipant,
+  type PresenceStatus,
+  type CollaborationMessage,
+  type SharedSessionAccess,
   // Export with aliases to avoid conflicts
   type TeamRole as TeamMemberRole,
   type Permission as TeamPermission
@@ -369,7 +556,7 @@ export interface EventEmitter {
 /**
  * External integration configuration
  */
-export interface IntegrationConfig {
+export interface ExternalIntegrationConfig {
   provider: string;
   name: string;
   enabled: boolean;

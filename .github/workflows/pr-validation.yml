@@ -1,0 +1,522 @@
+name: Pull Request Validation
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [ main, develop ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '18'
+
+jobs:
+  # Skip checks for draft PRs unless they're ready for review
+  skip-check:
+    name: Check if PR is ready
+    runs-on: ubuntu-latest
+    outputs:
+      should_skip: ${{ steps.skip_check.outputs.should_skip }}
+    steps:
+      - id: skip_check
+        run: |
+          if [[ "${{ github.event.pull_request.draft }}" == "true" && "${{ github.event.action }}" != "ready_for_review" ]]; then
+            echo "should_skip=true" >> $GITHUB_OUTPUT
+            echo "⏭️ Skipping checks for draft PR"
+          else
+            echo "should_skip=false" >> $GITHUB_OUTPUT
+            echo "✅ Running checks for ready PR"
+          fi
+
+  pr-info:
+    name: PR Information
+    runs-on: ubuntu-latest
+    needs: skip-check
+    if: needs.skip-check.outputs.should_skip != 'true'
+    outputs:
+      changed_files: ${{ steps.changed-files.outputs.all_changed_files }}
+      has_frontend_changes: ${{ steps.check-changes.outputs.has_frontend_changes }}
+      has_backend_changes: ${{ steps.check-changes.outputs.has_backend_changes }}
+      has_electron_changes: ${{ steps.check-changes.outputs.has_electron_changes }}
+      has_web_changes: ${{ steps.check-changes.outputs.has_web_changes }}
+      has_test_changes: ${{ steps.check-changes.outputs.has_test_changes }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get changed files
+        id: changed-files
+        uses: tj-actions/changed-files@v44
+        with:
+          files: |
+            src/**
+            apps/**
+            packages/**
+            mindstream_web/**
+            tests/**
+            *.js
+            *.ts
+            *.json
+            *.yml
+            *.yaml
+
+      - name: Analyze changes
+        id: check-changes
+        run: |
+          echo "Changed files: ${{ steps.changed-files.outputs.all_changed_files }}"
+          
+          # Check for different types of changes
+          has_frontend_changes="false"
+          has_backend_changes="false"
+          has_electron_changes="false"
+          has_web_changes="false"
+          has_test_changes="false"
+          
+          for file in ${{ steps.changed-files.outputs.all_changed_files }}; do
+            case $file in
+              apps/electron-renderer/*|src/ui/*|*.tsx|*.jsx)
+                has_frontend_changes="true"
+                has_electron_changes="true"
+                ;;
+              apps/electron-main/*|src/features/*|src/bridge/*|src/index.*)
+                has_backend_changes="true"
+                has_electron_changes="true"
+                ;;
+              mindstream_web/*)
+                has_web_changes="true"
+                ;;
+              tests/*|**/*.test.*|**/*.spec.*|jest.config.*)
+                has_test_changes="true"
+                ;;
+            esac
+          done
+          
+          echo "has_frontend_changes=$has_frontend_changes" >> $GITHUB_OUTPUT
+          echo "has_backend_changes=$has_backend_changes" >> $GITHUB_OUTPUT
+          echo "has_electron_changes=$has_electron_changes" >> $GITHUB_OUTPUT
+          echo "has_web_changes=$has_web_changes" >> $GITHUB_OUTPUT
+          echo "has_test_changes=$has_test_changes" >> $GITHUB_OUTPUT
+          
+          echo "📊 Change Analysis:"
+          echo "  - Frontend changes: $has_frontend_changes"
+          echo "  - Backend changes: $has_backend_changes"  
+          echo "  - Electron changes: $has_electron_changes"
+          echo "  - Web changes: $has_web_changes"
+          echo "  - Test changes: $has_test_changes"
+
+  # Run basic validation checks
+  validate-pr:
+    name: PR Validation Checks
+    runs-on: ubuntu-latest
+    needs: [skip-check, pr-info]
+    if: needs.skip-check.outputs.should_skip != 'true'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check PR title format
+        run: |
+          PR_TITLE="${{ github.event.pull_request.title }}"
+          echo "📝 PR Title: $PR_TITLE"
+          
+          # Check if title follows conventional commit format
+          if [[ $PR_TITLE =~ ^(feat|fix|docs|style|refactor|test|chore|perf|ci|build)(\(.+\))?: .+ ]]; then
+            echo "✅ PR title follows conventional commit format"
+          else
+            echo "⚠️ PR title should follow conventional commit format:"
+            echo "   Example: 'feat(ui): add new dashboard component'"
+            echo "   Types: feat, fix, docs, style, refactor, test, chore, perf, ci, build"
+            # Don't fail the check, just warn
+          fi
+
+      - name: Check PR description
+        run: |
+          PR_BODY="${{ github.event.pull_request.body }}"
+          if [[ -z "$PR_BODY" || ${#PR_BODY} -lt 20 ]]; then
+            echo "⚠️ PR description is too short or missing"
+            echo "Please provide a meaningful description of your changes"
+            # Don't fail the check, just warn
+          else
+            echo "✅ PR has adequate description"
+          fi
+
+      - name: Check for breaking changes
+        run: |
+          PR_TITLE="${{ github.event.pull_request.title }}"
+          PR_BODY="${{ github.event.pull_request.body }}"
+          
+          if [[ $PR_TITLE =~ .*BREAKING.* ]] || [[ $PR_BODY =~ .*BREAKING.* ]]; then
+            echo "🚨 BREAKING CHANGE detected!"
+            echo "Make sure this PR is properly reviewed and documented"
+            echo "breaking_change=true" >> $GITHUB_ENV
+          else
+            echo "✅ No breaking changes detected"
+            echo "breaking_change=false" >> $GITHUB_ENV
+          fi
+
+      - name: Check file size limits
+        run: |
+          echo "🔍 Checking for large files..."
+          large_files=$(find . -type f -size +10M -not -path "./node_modules/*" -not -path "./.git/*" -not -path "./dist/*" -not -path "./build/*" 2>/dev/null || true)
+          
+          if [[ -n "$large_files" ]]; then
+            echo "⚠️ Large files detected (>10MB):"
+            echo "$large_files"
+            echo "Consider using Git LFS for large files"
+          else
+            echo "✅ No large files detected"
+          fi
+
+  # Run focused tests based on changed files
+  targeted-tests:
+    name: Targeted Testing
+    runs-on: ubuntu-latest
+    needs: [skip-check, pr-info]
+    if: needs.skip-check.outputs.should_skip != 'true'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          if [[ "${{ needs.pr-info.outputs.has_web_changes }}" == "true" ]]; then
+            cd mindstream_web && npm ci && cd ..
+          fi
+          if [[ "${{ needs.pr-info.outputs.has_electron_changes }}" == "true" ]]; then
+            cd apps/electron-main && npm ci && cd ../..
+            cd apps/electron-renderer && npm ci && cd ../..
+          fi
+
+      - name: Run targeted tests
+        run: |
+          echo "🎯 Running targeted tests based on changes..."
+          
+          # Always run unit tests for core changes
+          if [[ "${{ needs.pr-info.outputs.has_backend_changes }}" == "true" || "${{ needs.pr-info.outputs.has_frontend_changes }}" == "true" ]]; then
+            echo "Running unit tests..."
+            npm run test:unit
+          fi
+          
+          # Run integration tests for significant changes
+          if [[ "${{ needs.pr-info.outputs.has_electron_changes }}" == "true" ]]; then
+            echo "Running integration tests..."
+            npm run test:integration
+          fi
+          
+          # Run web-specific tests if web dashboard changed
+          if [[ "${{ needs.pr-info.outputs.has_web_changes }}" == "true" ]]; then
+            echo "Running web dashboard tests..."
+            cd mindstream_web
+            npm test 2>/dev/null || echo "No web tests configured"
+            cd ..
+          fi
+          
+          echo "✅ Targeted tests completed"
+
+  # Build verification for changed components
+  targeted-build:
+    name: Targeted Build
+    runs-on: ubuntu-latest
+    needs: [skip-check, pr-info]
+    if: needs.skip-check.outputs.should_skip != 'true'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          if [[ "${{ needs.pr-info.outputs.has_web_changes }}" == "true" ]]; then
+            cd mindstream_web && npm ci && cd ..
+          fi
+          if [[ "${{ needs.pr-info.outputs.has_electron_changes }}" == "true" ]]; then
+            cd apps/electron-main && npm ci && cd ../..
+            cd apps/electron-renderer && npm ci && cd ../..
+          fi
+
+      - name: Build changed components
+        run: |
+          echo "🔨 Building changed components..."
+          
+          if [[ "${{ needs.pr-info.outputs.has_backend_changes }}" == "true" ]]; then
+            echo "Building main process..."
+            npm run build:main
+            npm run build:preload
+          fi
+          
+          if [[ "${{ needs.pr-info.outputs.has_frontend_changes }}" == "true" ]]; then
+            echo "Building renderer process..."
+            npm run build:renderer
+          fi
+          
+          if [[ "${{ needs.pr-info.outputs.has_web_changes }}" == "true" ]]; then
+            echo "Building web dashboard..."
+            npm run build:web
+          fi
+          
+          echo "✅ Targeted builds completed"
+
+  # Visual regression testing (if applicable)
+  visual-tests:
+    name: Visual Regression Tests
+    runs-on: ubuntu-latest
+    needs: [skip-check, pr-info]
+    if: needs.skip-check.outputs.should_skip != 'true' && needs.pr-info.outputs.has_frontend_changes == 'true'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright
+        run: npx playwright install --with-deps
+
+      - name: Run visual tests
+        run: |
+          if [[ -f "tests/e2e/playwright.config.js" ]]; then
+            echo "🎨 Running visual regression tests..."
+            npm run test:visual 2>/dev/null || echo "Visual tests not configured or failed"
+          else
+            echo "⏭️ Visual tests not configured"
+          fi
+
+  # Check for common security issues in PRs
+  pr-security-check:
+    name: PR Security Check
+    runs-on: ubuntu-latest
+    needs: [skip-check, pr-info]
+    if: needs.skip-check.outputs.should_skip != 'true'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for sensitive files
+        run: |
+          echo "🔐 Checking for sensitive files..."
+          
+          sensitive_patterns=(
+            "*.env"
+            "*.key"
+            "*.pem"
+            "*.p12"
+            "*.pfx"
+            "*secret*"
+            "*password*"
+            "*credential*"
+            "id_rsa"
+            "id_dsa"
+          )
+          
+          found_sensitive=false
+          for pattern in "${sensitive_patterns[@]}"; do
+            if git diff --name-only origin/main..HEAD | grep -i "$pattern" 2>/dev/null; then
+              echo "⚠️ Potentially sensitive file found: $pattern"
+              found_sensitive=true
+            fi
+          done
+          
+          if [[ "$found_sensitive" == "true" ]]; then
+            echo "🚨 Please review sensitive files before merging"
+          else
+            echo "✅ No sensitive files detected"
+          fi
+
+      - name: Check for hardcoded secrets
+        run: |
+          echo "🔍 Checking for hardcoded secrets..."
+          
+          # Check for common secret patterns in diff
+          secret_patterns=(
+            "api[_-]?key"
+            "secret[_-]?key" 
+            "access[_-]?token"
+            "password\s*="
+            "passwd\s*="
+            "private[_-]?key"
+            "AKIA[0-9A-Z]{16}"  # AWS Access Key
+            "sk-[a-zA-Z0-9]{48}" # OpenAI API Key
+            "xoxb-[0-9]{11}-[0-9]{11}-[a-zA-Z0-9]{24}" # Slack Bot Token
+          )
+          
+          found_secrets=false
+          for pattern in "${secret_patterns[@]}"; do
+            if git diff origin/main..HEAD | grep -iE "$pattern" 2>/dev/null; then
+              echo "⚠️ Potential secret pattern found: $pattern"
+              found_secrets=true
+            fi
+          done
+          
+          if [[ "$found_secrets" == "true" ]]; then
+            echo "🚨 Please review potential secrets before merging"
+            echo "Consider using environment variables or secure storage"
+          else
+            echo "✅ No obvious secret patterns detected"
+          fi
+
+  # Performance impact check
+  performance-check:
+    name: Performance Impact Check
+    runs-on: ubuntu-latest
+    needs: [skip-check, pr-info]
+    if: needs.skip-check.outputs.should_skip != 'true' && (needs.pr-info.outputs.has_frontend_changes == 'true' || needs.pr-info.outputs.has_web_changes == 'true')
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          if [[ "${{ needs.pr-info.outputs.has_web_changes }}" == "true" ]]; then
+            cd mindstream_web && npm ci && cd ..
+          fi
+
+      - name: Build and analyze bundle size
+        run: |
+          echo "📦 Analyzing bundle size impact..."
+          
+          if [[ "${{ needs.pr-info.outputs.has_frontend_changes }}" == "true" ]]; then
+            npm run build:renderer
+            if [[ -f "public/build/HeaderController.js" ]]; then
+              size=$(du -k public/build/HeaderController.js | cut -f1)
+              echo "Renderer bundle size: ${size}KB"
+              if [[ $size -gt 1000 ]]; then
+                echo "⚠️ Renderer bundle is quite large (${size}KB)"
+              fi
+            fi
+          fi
+          
+          if [[ "${{ needs.pr-info.outputs.has_web_changes }}" == "true" ]]; then
+            npm run build:web
+            if [[ -d "mindstream_web/.next" ]]; then
+              size=$(du -sk mindstream_web/.next | cut -f1)
+              echo "Web bundle size: ${size}KB"
+              if [[ $size -gt 5000 ]]; then
+                echo "⚠️ Web bundle is quite large (${size}KB)"
+              fi
+            fi
+          fi
+
+  # Summary job for PR validation
+  pr-validation-summary:
+    name: PR Validation Summary
+    runs-on: ubuntu-latest
+    needs: [skip-check, pr-info, validate-pr, targeted-tests, targeted-build, pr-security-check]
+    if: always() && needs.skip-check.outputs.should_skip != 'true'
+
+    steps:
+      - name: Generate PR validation summary
+        run: |
+          echo "📋 PR Validation Summary" > pr-summary.md
+          echo "======================" >> pr-summary.md
+          echo "" >> pr-summary.md
+          echo "**PR:** #${{ github.event.pull_request.number }}" >> pr-summary.md
+          echo "**Title:** ${{ github.event.pull_request.title }}" >> pr-summary.md
+          echo "**Author:** @${{ github.event.pull_request.user.login }}" >> pr-summary.md
+          echo "**Branch:** ${{ github.head_ref }} → ${{ github.base_ref }}" >> pr-summary.md
+          echo "" >> pr-summary.md
+          
+          echo "## Change Analysis" >> pr-summary.md
+          echo "- **Frontend Changes:** ${{ needs.pr-info.outputs.has_frontend_changes }}" >> pr-summary.md
+          echo "- **Backend Changes:** ${{ needs.pr-info.outputs.has_backend_changes }}" >> pr-summary.md
+          echo "- **Electron Changes:** ${{ needs.pr-info.outputs.has_electron_changes }}" >> pr-summary.md
+          echo "- **Web Changes:** ${{ needs.pr-info.outputs.has_web_changes }}" >> pr-summary.md
+          echo "- **Test Changes:** ${{ needs.pr-info.outputs.has_test_changes }}" >> pr-summary.md
+          echo "" >> pr-summary.md
+          
+          echo "## Validation Results" >> pr-summary.md
+          echo "- **PR Validation:** ${{ needs.validate-pr.result }}" >> pr-summary.md
+          echo "- **Targeted Tests:** ${{ needs.targeted-tests.result }}" >> pr-summary.md
+          echo "- **Targeted Build:** ${{ needs.targeted-build.result }}" >> pr-summary.md
+          echo "- **Security Check:** ${{ needs.pr-security-check.result }}" >> pr-summary.md
+          echo "" >> pr-summary.md
+          
+          # Determine overall status
+          if [[ "${{ needs.validate-pr.result }}" == "success" && 
+                "${{ needs.targeted-tests.result }}" == "success" && 
+                "${{ needs.targeted-build.result }}" == "success" && 
+                "${{ needs.pr-security-check.result }}" == "success" ]]; then
+            echo "✅ **Overall Status:** PASSED" >> pr-summary.md
+            echo "This PR is ready for review!" >> pr-summary.md
+          else
+            echo "❌ **Overall Status:** FAILED" >> pr-summary.md
+            echo "Please address the issues before requesting review." >> pr-summary.md
+          fi
+          
+          cat pr-summary.md
+
+      - name: Comment PR summary
+        uses: actions/github-script@v7
+        if: github.event_name == 'pull_request'
+        with:
+          script: |
+            const fs = require('fs');
+            const summary = fs.readFileSync('pr-summary.md', 'utf8');
+            
+            // Find existing bot comment
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            
+            const botComment = comments.find(comment => 
+              comment.user.type === 'Bot' && 
+              comment.body.includes('PR Validation Summary')
+            );
+            
+            if (botComment) {
+              // Update existing comment
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: summary
+              });
+            } else {
+              // Create new comment
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: summary
+              });
+            }

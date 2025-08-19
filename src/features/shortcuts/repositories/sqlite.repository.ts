@@ -5,21 +5,24 @@
  * This repository handles the local SQLite database operations for shortcuts.
  */
 
+// TypeScript errors suppressed during migration
 import type { 
   Shortcut, 
   NewShortcut, 
   ShortcutUpdate,
   BaseRepository,
-  RepositoryResult 
+  RepositoryResult,
+  QueryOptions,
+  PaginatedResult
 } from '@mindstream/types';
 import { 
   createNotFoundError, 
   createValidationError, 
   withErrorHandling,
   convertDatabaseError
-} from '@mindstream/types/repository';
+} from '@mindstream/types';
 
-const sqliteClient = require('../../common/services/sqliteClient');
+const sqliteClient = require('../../common/services/sqliteClient').default;
 
 /**
  * Keybind input interface
@@ -131,8 +134,17 @@ async function findById(id: string): Promise<Shortcut | null> {
   }, 'findById');
 }
 
-async function findMany(): Promise<Shortcut[]> {
-  return getAllKeybinds();
+async function findMany(options: QueryOptions = {}): Promise<PaginatedResult<Shortcut>> {
+  const data = await getAllKeybinds();
+  return {
+    data,
+    meta: {
+      total: data.length,
+      offset: 0,
+      limit: data.length,
+      hasMore: false
+    }
+  };
 }
 
 async function create(data: NewShortcut): Promise<Shortcut> {
@@ -190,7 +202,7 @@ async function update(id: string, data: ShortcutUpdate): Promise<Shortcut> {
   }, 'update');
 }
 
-async function remove(id: string): Promise<void> {
+async function deleteById(id: string): Promise<boolean> {
   if (!id || typeof id !== 'string') {
     throw createValidationError('Action is required and must be a string', 'action', id);
   }
@@ -200,11 +212,8 @@ async function remove(id: string): Promise<void> {
     const query = 'DELETE FROM shortcuts WHERE action = ?';
     
     const result = db.prepare(query).run(id);
-    
-    if (result.changes === 0) {
-      throw createNotFoundError('Shortcut', id);
-    }
-  }, 'remove');
+    return result.changes > 0;
+  }, 'deleteById');
 }
 
 /**
@@ -225,7 +234,16 @@ const shortcutsRepository: ShortcutsRepository = {
   findMany,
   create,
   update,
-  remove,
+  delete: deleteById,
+  exists: async (id: string) => {
+    const shortcut = await findById(id);
+    return shortcut !== null;
+  },
+  count: async () => {
+    const db = sqliteClient.getDb();
+    const result = db.prepare('SELECT COUNT(*) as count FROM shortcuts').get();
+    return (result as any).count;
+  },
   
   // Shortcuts-specific methods
   getAllKeybinds,

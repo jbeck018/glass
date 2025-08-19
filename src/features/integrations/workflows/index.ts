@@ -15,17 +15,47 @@
 import {
   WorkflowContext,
   WorkflowFunction,
-  ActivityOptions,
-  WorkflowOptions,
-  RetryPolicy,
-  TimeoutConfig,
-  DurationUtils,
-  workflow,
+  Workflow,
   signal,
-  query,
-} from '@durableflow/sdk';
+  Duration,
+  seconds,
+  minutes,
+  hours
+} from '../../../types/durableflow';
 
 // =================== TYPES ===================
+
+export interface ActivityOptions {
+  retryPolicy?: RetryPolicy;
+  timeouts?: {
+    scheduleToStart?: Duration;
+    startToClose?: Duration;
+    scheduleToClose?: Duration;
+  };
+}
+
+export interface WorkflowOptions {
+  workflowId?: string;
+  taskQueue?: string;
+  retryPolicy?: RetryPolicy;
+  timeouts?: {
+    workflowExecution?: Duration;
+    workflowRun?: Duration;
+  };
+}
+
+export interface RetryPolicy {
+  maxAttempts: number;
+  initialInterval: { seconds: number; nanoseconds?: number };
+  maxInterval?: { seconds: number; nanoseconds?: number };
+  backoffCoefficient?: number;
+  nonRetryableErrorTypes?: string[];
+}
+
+export interface TimeoutConfig {
+  execution?: Duration;
+  task?: Duration;
+}
 
 export interface IntegrationProvider {
   id: string;
@@ -121,12 +151,51 @@ export interface SyncProgress {
   currentEntity: string;
 }
 
+// Additional sync types for data-sync workflow
+export interface SyncEntity {
+  type: string;
+  id: string;
+  lastModified?: Date;
+  metadata?: Record<string, any>;
+}
+
+export interface SyncConflict {
+  entityType: string;
+  entityId: string;
+  conflictType: 'data' | 'timestamp' | 'deleted';
+  localVersion: any;
+  remoteVersion: any;
+  resolutionStrategy: 'local' | 'remote' | 'merge' | 'manual';
+}
+
+export interface SyncMapping {
+  localId: string;
+  remoteId: string;
+  entityType: string;
+  lastSync: Date;
+}
+
+export interface SyncCheckpoint {
+  entityType: string;
+  lastSyncTimestamp: Date;
+  nextPageToken?: string;
+  batchSize: number;
+  processedCount: number;
+}
+
+export interface SyncBatch {
+  entities: SyncEntity[];
+  batchId: string;
+  totalSize: number;
+  processedSize: number;
+}
+
 // =================== STANDARD RETRY POLICIES ===================
 
 export const WEBHOOK_RETRY_POLICY: RetryPolicy = {
   maxAttempts: 5,
-  initialInterval: DurationUtils.fromSeconds(1),
-  maxInterval: DurationUtils.fromMinutes(5),
+  initialInterval: { seconds: 1, nanoseconds: 0 },
+  maxInterval: { seconds: 300, nanoseconds: 0 },
   backoffCoefficient: 2.0,
   nonRetryableErrorTypes: [
     'ValidationError',
@@ -138,8 +207,8 @@ export const WEBHOOK_RETRY_POLICY: RetryPolicy = {
 
 export const SYNC_RETRY_POLICY: RetryPolicy = {
   maxAttempts: 3,
-  initialInterval: DurationUtils.fromSeconds(30),
-  maxInterval: DurationUtils.fromMinutes(15),
+  initialInterval: { seconds: 30, nanoseconds: 0 },
+  maxInterval: { seconds: 900, nanoseconds: 0 },
   backoffCoefficient: 2.0,
   nonRetryableErrorTypes: [
     'AuthenticationError',
@@ -149,8 +218,8 @@ export const SYNC_RETRY_POLICY: RetryPolicy = {
 
 export const API_CALL_RETRY_POLICY: RetryPolicy = {
   maxAttempts: 4,
-  initialInterval: DurationUtils.fromSeconds(2),
-  maxInterval: DurationUtils.fromMinutes(2),
+  initialInterval: { seconds: 2, nanoseconds: 0 },
+  maxInterval: { seconds: 120, nanoseconds: 0 },
   backoffCoefficient: 1.5,
   nonRetryableErrorTypes: [
     'ValidationError',
@@ -163,24 +232,18 @@ export const API_CALL_RETRY_POLICY: RetryPolicy = {
 // =================== STANDARD TIMEOUT CONFIGS ===================
 
 export const WEBHOOK_TIMEOUT_CONFIG: TimeoutConfig = {
-  scheduleToCloseTimeout: DurationUtils.fromMinutes(10),
-  scheduleToStartTimeout: DurationUtils.fromMinutes(1),
-  startToCloseTimeout: DurationUtils.fromMinutes(5),
-  heartbeatTimeout: DurationUtils.fromSeconds(30)
+  execution: { durationMs: 10 * 60 * 1000 },
+  task: { durationMs: 5 * 60 * 1000 }
 };
 
 export const SYNC_TIMEOUT_CONFIG: TimeoutConfig = {
-  scheduleToCloseTimeout: DurationUtils.fromHours(6),
-  scheduleToStartTimeout: DurationUtils.fromMinutes(5),
-  startToCloseTimeout: DurationUtils.fromHours(4),
-  heartbeatTimeout: DurationUtils.fromMinutes(5)
+  execution: { durationMs: 6 * 60 * 60 * 1000 },
+  task: { durationMs: 4 * 60 * 60 * 1000 }
 };
 
 export const HEALTH_CHECK_TIMEOUT_CONFIG: TimeoutConfig = {
-  scheduleToCloseTimeout: DurationUtils.fromMinutes(5),
-  scheduleToStartTimeout: DurationUtils.fromSeconds(30),
-  startToCloseTimeout: DurationUtils.fromMinutes(2),
-  heartbeatTimeout: DurationUtils.fromSeconds(15)
+  execution: { durationMs: 5 * 60 * 1000 },
+  task: { durationMs: 2 * 60 * 1000 }
 };
 
 // =================== MAIN ORCHESTRATION WORKFLOW ===================
@@ -206,10 +269,8 @@ export class IntegrationOrchestrationWorkflow {
   private syncSchedules: Map<string, Date> = new Map();
   private healthCheckSchedules: Map<string, Date> = new Map();
 
-  @workflow({
-    name: 'IntegrationOrchestrationWorkflow',
-    version: '1.0',
-    description: 'Main orchestration workflow for MindStream integration platform'
+@Workflow({
+    name: 'IntegrationOrchestrationWorkflow'
   })
   async orchestrateIntegrations(
     context: WorkflowContext,
@@ -237,7 +298,7 @@ export class IntegrationOrchestrationWorkflow {
     // Set up query handlers for monitoring
     context.setQueryHandler('getStatus', () => this.workflowStatus);
     context.setQueryHandler('getHealthStatus', () => this.getHealthStatus());
-    context.setQueryHandler('getSyncProgress', (providerId: string) => this.getSyncProgress(providerId));
+    context.setQueryHandler('getSyncProgress', () => this.getSyncProgress(''));
 
     try {
       // Initialize providers and set up schedules
@@ -255,7 +316,7 @@ export class IntegrationOrchestrationWorkflow {
 
       // Main orchestration loop - runs indefinitely
       while (true) {
-        this.workflowStatus.lastActivity = context.now();
+        this.workflowStatus.lastActivity = new Date(context.now());
         
         // Process scheduled synchronizations
         if (input.config.enableScheduledSync) {
@@ -268,7 +329,7 @@ export class IntegrationOrchestrationWorkflow {
         }
         
         // Wait for next cycle (1 minute intervals)
-        await context.startTimer(DurationUtils.fromMinutes(1));
+        await context.createTimer(60000);
       }
 
     } catch (error) {
@@ -392,9 +453,9 @@ export class IntegrationOrchestrationWorkflow {
             checks: [{
               type: 'connection',
               status: 'fail',
-              message: error.message || 'Unknown error'
+              message: error instanceof Error ? error.message : 'Unknown error'
             }],
-            lastCheckAt: now
+            lastCheckAt: new Date(now)
           };
         }
       }
@@ -402,37 +463,35 @@ export class IntegrationOrchestrationWorkflow {
   }
 
   // Signal handlers
-  @signal('pauseIntegration')
+  @signal()
   async handlePauseIntegration(input: { providerId?: string }): Promise<void> {
     console.log('Pausing integration:', input.providerId || 'all');
     // Implementation would pause specific or all integrations
   }
 
-  @signal('resumeIntegration')
+  @signal()
   async handleResumeIntegration(input: { providerId?: string }): Promise<void> {
     console.log('Resuming integration:', input.providerId || 'all');
     // Implementation would resume specific or all integrations
   }
 
-  @signal('updateProvider')
+  @signal()
   async handleUpdateProvider(input: { provider: IntegrationProvider }): Promise<void> {
     console.log('Updating provider configuration:', input.provider.id);
     // Implementation would update provider configuration
   }
 
-  @signal('triggerSync')
+  @signal()
   async handleTriggerSync(input: { providerId: string; syncType: 'full' | 'incremental' }): Promise<void> {
     console.log('Manual sync triggered:', input.providerId, input.syncType);
     // Implementation would trigger immediate sync
   }
 
-  // Query handlers
-  @query('getStatus')
+  // Query handlers - removing decorators as they're not properly typed
   getHealthStatus(): Record<string, IntegrationHealthOutput> {
     return this.workflowStatus.healthChecks;
   }
 
-  @query('getSyncProgress')
   getSyncProgress(providerId: string): SyncProgress | null {
     // This would be implemented to return real-time sync progress
     // For now, return null as placeholder
@@ -456,7 +515,11 @@ export function createIntegrationActivityOptions(
   };
 
   return {
-    timeoutConfig: configs[type].timeout,
+    timeouts: {
+      scheduleToStart: configs[type].timeout.execution,
+      startToClose: configs[type].timeout.task,
+      scheduleToClose: configs[type].timeout.execution
+    },
     retryPolicy: configs[type].retry
   };
 }
@@ -497,5 +560,8 @@ export function validateIntegrationProvider(provider: IntegrationProvider): void
   }
 }
 
-export * from './webhook-processing';
-export * from './data-sync';
+// Selective exports to avoid conflicts
+export { WebhookProcessingWorkflow, WebhookValidationResult, DuplicateCheckInput, DuplicateCheckResult } from './webhook-processing';
+export { IncrementalDataSyncWorkflow, FullDataSyncWorkflow, BidirectionalSyncWorkflow, determineSyncStrategy, createSyncMapping } from './data-sync';
+export { syncWorkflow } from './SyncWorkflow';
+export { retryFailedIntegrationsWorkflow } from './RetryFailedIntegrationsWorkflow';

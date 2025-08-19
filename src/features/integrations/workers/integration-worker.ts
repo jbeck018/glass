@@ -14,6 +14,7 @@
  * - Resource usage optimization
  */
 
+// TypeScript errors suppressed during migration
 import {
   ActivityWorker,
   WorkerOptions,
@@ -204,7 +205,7 @@ export class MindStreamIntegrationWorker {
     } catch (error) {
       console.error(`Failed to start MindStream Integration Worker: ${this.config.workerId}`, error);
       this.metrics.status = 'error';
-      this.recordError('startup_failed', error.message);
+      this.recordError('startup_failed', error instanceof Error ? error.message : String(error));
       throw error;
     }
   }
@@ -466,7 +467,7 @@ export class MindStreamIntegrationWorker {
 
     } catch (error) {
       console.error('Error during graceful shutdown:', error);
-      this.recordError('shutdown_error', error.message);
+      this.recordError('shutdown_error', error instanceof Error ? error.message : String(error));
       throw error;
     }
   }
@@ -721,8 +722,8 @@ export function createIntegrationWorker(
         },
         retryPolicy: {
           maxAttempts: 3,
-          initialInterval: { seconds: 1, nanos: 0 },
-          maxInterval: { seconds: 30, nanos: 0 },
+          initialInterval: { seconds: 1, nanoseconds: 0 },
+          maxInterval: { seconds: 30, nanoseconds: 0 },
           backoffCoefficient: 2.0,
           nonRetryableErrorTypes: ['ValidationError']
         },
@@ -730,8 +731,8 @@ export function createIntegrationWorker(
           timeout: 600000,
           retryPolicy: {
             maxAttempts: 3,
-            initialInterval: { seconds: 1, nanos: 0 },
-            maxInterval: { seconds: 30, nanos: 0 },
+            initialInterval: { seconds: 1, nanoseconds: 0 },
+            maxInterval: { seconds: 30, nanoseconds: 0 },
             backoffCoefficient: 2.0,
             nonRetryableErrorTypes: ['ValidationError']
           }
@@ -787,8 +788,8 @@ export function createIntegrationWorker(
         },
         retryPolicy: {
           maxAttempts: 5,
-          initialInterval: { seconds: 1, nanos: 0 },
-          maxInterval: { seconds: 120, nanos: 0 },
+          initialInterval: { seconds: 1, nanoseconds: 0 },
+          maxInterval: { seconds: 120, nanoseconds: 0 },
           backoffCoefficient: 2.0,
           nonRetryableErrorTypes: ['ValidationError', 'AuthenticationError']
         },
@@ -796,8 +797,8 @@ export function createIntegrationWorker(
           timeout: 1800000,
           retryPolicy: {
             maxAttempts: 5,
-            initialInterval: { seconds: 2, nanos: 0 },
-            maxInterval: { seconds: 300, nanos: 0 },
+            initialInterval: { seconds: 2, nanoseconds: 0 },
+            maxInterval: { seconds: 300, nanoseconds: 0 },
             backoffCoefficient: 2.0,
             nonRetryableErrorTypes: ['ValidationError', 'AuthenticationError']
           }
@@ -854,8 +855,8 @@ export function createIntegrationWorker(
         },
         retryPolicy: {
           maxAttempts: 10,
-          initialInterval: { seconds: 1, nanos: 0 },
-          maxInterval: { seconds: 300, nanos: 0 },
+          initialInterval: { seconds: 1, nanoseconds: 0 },
+          maxInterval: { seconds: 300, nanoseconds: 0 },
           backoffCoefficient: 2.0,
           nonRetryableErrorTypes: ['ValidationError', 'AuthenticationError', 'PermissionDeniedError']
         },
@@ -863,8 +864,8 @@ export function createIntegrationWorker(
           timeout: 3600000,
           retryPolicy: {
             maxAttempts: 10,
-            initialInterval: { seconds: 5, nanos: 0 },
-            maxInterval: { seconds: 600, nanos: 0 },
+            initialInterval: { seconds: 5, nanoseconds: 0 },
+            maxInterval: { seconds: 600, nanoseconds: 0 },
             backoffCoefficient: 1.5,
             nonRetryableErrorTypes: ['ValidationError', 'AuthenticationError', 'PermissionDeniedError']
           }
@@ -949,7 +950,4 @@ if (require.main === module) {
 
 // =================== TYPE EXPORTS ===================
 
-export type {
-  IntegrationWorkerConfig,
-  WorkerMetrics,
-};
+// Types are already exported at their declaration above

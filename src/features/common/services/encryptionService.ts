@@ -8,7 +8,7 @@ try {
   console.warn('[EncryptionService] keytar is not available. Will use in-memory key for this session. Restarting the app might be required for data persistence after login.');
 }
 
-const permissionService = require('./permissionService');
+const permissionService = require('./permissionService').default;
 
 /**
  * Service name used for keychain storage
@@ -43,6 +43,17 @@ export type EncryptableData = string | null | undefined;
 interface KeytarInterface {
   getPassword(service: string, account: string): Promise<string | null>;
   setPassword(service: string, account: string, password: string): Promise<void>;
+}
+
+/**
+ * Encryption service interface
+ */
+export interface EncryptionServiceInterface {
+  initializeKey: (userId: UserId) => Promise<void>;
+  resetSessionKey: () => void;
+  encrypt: (text: EncryptableData) => EncryptableData;
+  decrypt: (encryptedText: EncryptableData) => EncryptableData;
+  looksEncrypted: (str: unknown) => str is string;
 }
 
 /**
@@ -171,7 +182,7 @@ export function decrypt(encryptedText: EncryptableData): EncryptableData {
     const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
     decipher.setAuthTag(authTag);
     
-    let decrypted = decipher.update(encryptedContent, 'hex', 'utf8');
+    let decrypted = decipher.update(encryptedContent, undefined, 'utf8');
     decrypted += decipher.final('utf8');
     
     return decrypted;
@@ -202,20 +213,9 @@ export function looksEncrypted(str: unknown): str is string {
 }
 
 /**
- * Encryption service interface
- */
-export interface EncryptionService {
-  initializeKey: (userId: UserId) => Promise<void>;
-  resetSessionKey: () => void;
-  encrypt: (text: EncryptableData) => EncryptableData;
-  decrypt: (encryptedText: EncryptableData) => EncryptableData;
-  looksEncrypted: (str: unknown) => str is string;
-}
-
-/**
  * Default export for compatibility
  */
-const encryptionService: EncryptionService = {
+const encryptionService: EncryptionServiceInterface = {
   initializeKey,
   resetSessionKey,
   encrypt,
@@ -224,3 +224,4 @@ const encryptionService: EncryptionService = {
 };
 
 export default encryptionService;
+module.exports = encryptionService;

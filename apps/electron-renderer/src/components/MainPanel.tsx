@@ -15,7 +15,7 @@ interface MainPanelProps {
   selectedLanguage: string;
   structuredData?: Record<string, unknown>;
   teamMode: boolean;
-  currentTeam: any;
+  currentTeam: { id: string; name: string } | null;
   onResponseIndexChanged: (index: number) => void;
   onProfileChange: (profile: string) => void;
   onLanguageChange: (language: string) => void;
@@ -122,11 +122,18 @@ export function MainPanel({
 function ListenViewPlaceholder({ 
   currentResponseIndex, 
   selectedProfile, 
-  structuredData, 
+  _structuredData, 
   teamMode, 
   currentTeam, 
-  onResponseIndexChanged 
-}: any) {
+  _onResponseIndexChanged 
+}: {
+  currentResponseIndex: number;
+  selectedProfile: string;
+  _structuredData?: Record<string, unknown>;
+  teamMode: boolean;
+  currentTeam: { id: string; name: string } | null;
+  _onResponseIndexChanged: (index: number) => void;
+}) {
   return (
     <div className="flex items-center justify-center h-full glass-bg glass-border rounded-lg">
       <div className="text-center glass-text">
@@ -144,7 +151,10 @@ function ListenViewPlaceholder({
   );
 }
 
-function AskViewPlaceholder({ teamMode, currentTeam }: any) {
+function AskViewPlaceholder({ teamMode, currentTeam }: {
+  teamMode: boolean;
+  currentTeam: { id: string; name: string } | null;
+}) {
   return (
     <div className="flex items-center justify-center h-full glass-bg glass-border rounded-lg">
       <div className="text-center glass-text">
@@ -165,9 +175,16 @@ function SettingsViewPlaceholder({
   selectedLanguage, 
   teamMode, 
   currentTeam, 
-  onProfileChange, 
-  onLanguageChange 
-}: any) {
+  _onProfileChange, 
+  _onLanguageChange 
+}: {
+  selectedProfile: string;
+  selectedLanguage: string;
+  teamMode: boolean;
+  currentTeam: { id: string; name: string } | null;
+  _onProfileChange: (profile: string) => void;
+  _onLanguageChange: (language: string) => void;
+}) {
   return (
     <div className="flex items-center justify-center h-full glass-bg glass-border rounded-lg">
       <div className="text-center glass-text">
@@ -198,7 +215,9 @@ function ShortcutSettingsViewPlaceholder() {
   );
 }
 
-function TeamDashboardPlaceholder({ currentTeam }: any) {
+function TeamDashboardPlaceholder({ currentTeam }: {
+  currentTeam: { id: string; name: string } | null;
+}) {
   return (
     <div className="flex items-center justify-center h-full glass-bg glass-border rounded-lg">
       <div className="text-center glass-text">

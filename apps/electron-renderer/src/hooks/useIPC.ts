@@ -2,34 +2,34 @@ import { useQuery, UseQueryOptions, UseQueryResult } from '@tanstack/react-query
 import { useCallback, useEffect, useMemo } from 'react';
 // Temporary types until workspace is set up properly
 type IPCChannelName = string;
-type IPCChannelArgs<T> = any[];
-type IPCChannelReturn<T> = any;
+type IPCChannelArgs<_T = unknown> = unknown[];
+type IPCChannelReturn<_T = unknown> = unknown;
 type IPCEventName = string;
-type IPCEventData<T> = any;
+type IPCEventData<_T = unknown> = unknown;
 
 // Temporary API interface
 interface TypeSafeAPI {
   raw: {
-    invoke: (channel: string, ...args: any[]) => Promise<any>;
-    on: (channel: string, listener: any) => void;
-    off: (channel: string, listener: any) => void;
+    invoke: (channel: string, ...args: unknown[]) => Promise<unknown>;
+    on: (channel: string, listener: (event: unknown, ...args: unknown[]) => void) => void;
+    off: (channel: string, listener: (event: unknown, ...args: unknown[]) => void) => void;
   };
-  getCurrentUser: () => Promise<any>;
-  getProviderConfig: () => Promise<any>;
+  getCurrentUser: () => Promise<{ id: string; email: string } | null>;
+  getProviderConfig: () => Promise<unknown[]>;
   areProvidersConfigured: () => Promise<boolean>;
-  getLocalAIStatus: (service: string) => Promise<any>;
-  getInstalledModels: (service: string) => Promise<any>;
-  getUserTeams: () => Promise<any>;
-  getTeamDetails: (teamId: string) => Promise<any>;
-  getTeamMembers: (teamId: string) => Promise<any>;
-  getCurrentTeam: () => Promise<any>;
-  getActiveSessions: (teamId: string) => Promise<any>;
-  getSessionNotes: (sessionId: string, teamId: string) => Promise<any>;
+  getLocalAIStatus: (service: string) => Promise<{ installed: boolean; running: boolean; version?: string }>;
+  getInstalledModels: (service: string) => Promise<Array<{ id: string; name: string }>>;
+  getUserTeams: () => Promise<Array<{ id: string; name: string }>>;
+  getTeamDetails: (teamId: string) => Promise<{ id: string; name: string; description?: string } | null>;
+  getTeamMembers: (teamId: string) => Promise<Array<{ id: string; name: string; role: string }>>;
+  getCurrentTeam: () => Promise<{ id: string; name: string } | null>;
+  getActiveSessions: (teamId: string) => Promise<Array<{ id: string; name: string; participants: number }>>;
+  getSessionNotes: (sessionId: string, teamId: string) => Promise<Array<{ id: string; content: string; created_at: number }>>;
   isSessionActive: () => Promise<boolean>;
-  getHeaderPosition: () => Promise<any>;
+  getHeaderPosition: () => Promise<{ x: number; y: number }>;
 }
 
-function createTypeSafeAPI(ipcRenderer: any, platform: string): TypeSafeAPI {
+function _createTypeSafeAPI(ipcRenderer: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown>; on: (channel: string, listener: (event: unknown, ...args: unknown[]) => void) => void; off: (channel: string, listener: (event: unknown, ...args: unknown[]) => void) => void }, _platform: string): TypeSafeAPI {
   return {
     raw: {
       invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
@@ -56,14 +56,14 @@ function createTypeSafeAPI(ipcRenderer: any, platform: string): TypeSafeAPI {
 const api = (() => {
   if (typeof window !== 'undefined') {
     // Check for the actual API exposed by preload.js
-    const windowWithApi = window as any;
+    const windowWithApi = window as { api?: Record<string, unknown> };
     if (windowWithApi.api) {
       // The preload script exposes the API directly with all the methods
       return {
         raw: {
-          invoke: (channel: string, ...args: any[]) => {
+          invoke: (channel: string, ...args: unknown[]) => {
             // Map common channel names to the actual API methods
-            const apiMap: Record<string, Function> = {
+            const apiMap: Record<string, (...args: unknown[]) => Promise<unknown>> = {
               'get-current-user': windowWithApi.api.getCurrentUser,
               'model:get-provider-config': windowWithApi.api.modelStateView?.getProviderConfig,
               'model:are-providers-configured': windowWithApi.api.modelStateView?.areProvidersConfigured,
@@ -94,9 +94,9 @@ const api = (() => {
             
             throw new Error(`IPC channel not found: ${channel}`);
           },
-          on: (channel: string, listener: any) => {
+          on: (channel: string, listener: (event: unknown, ...args: unknown[]) => void) => {
             // Handle event listeners
-            const eventMap: Record<string, Function> = {
+            const eventMap: Record<string, (listener: (event: unknown, ...args: unknown[]) => void) => (() => void) | undefined> = {
               'user-state-changed': windowWithApi.api.onUserStateChanged,
               'team:created': windowWithApi.api.teamView?.onTeamCreated,
               'team:updated': windowWithApi.api.teamView?.onTeamUpdated,
@@ -108,9 +108,9 @@ const api = (() => {
               return method(listener);
             }
           },
-          off: (channel: string, listener: any) => {
+          off: (channel: string, listener: (event: unknown, ...args: unknown[]) => void) => {
             // Handle removing event listeners
-            const removeMap: Record<string, Function> = {
+            const removeMap: Record<string, (listener: (event: unknown, ...args: unknown[]) => void) => void> = {
               'user-state-changed': windowWithApi.api.removeOnUserStateChanged,
               'team:created': windowWithApi.api.teamView?.removeOnTeamCreated,
               'team:updated': windowWithApi.api.teamView?.removeOnTeamUpdated,
@@ -187,7 +187,7 @@ export function useIPCEvent<T extends IPCEventName>(
   useEffect(() => {
     if (!api || !options?.enabled !== false) return;
 
-    const listener = (_: any, data: IPCEventData<T>) => {
+    const listener = (_: unknown, data: IPCEventData<T>) => {
       handler(data);
     };
 
@@ -202,7 +202,7 @@ export function useIPCEvent<T extends IPCEventName>(
 /**
  * Hook for getting current user with caching
  */
-export function useCurrentUser(options?: Omit<UseQueryOptions<any, Error>, 'queryKey' | 'queryFn'>) {
+export function useCurrentUser(options?: Omit<UseQueryOptions<{ id: string; email: string } | null, Error>, 'queryKey' | 'queryFn'>) {
   return useQuery({
     queryKey: ['current-user'],
     queryFn: async () => {
@@ -217,7 +217,7 @@ export function useCurrentUser(options?: Omit<UseQueryOptions<any, Error>, 'quer
 /**
  * Hook for getting provider configuration
  */
-export function useProviderConfig(options?: Omit<UseQueryOptions<any, Error>, 'queryKey' | 'queryFn'>) {
+export function useProviderConfig(options?: Omit<UseQueryOptions<unknown[], Error>, 'queryKey' | 'queryFn'>) {
   return useQuery({
     queryKey: ['provider-config'],
     queryFn: async () => {
@@ -249,7 +249,7 @@ export function useProvidersConfigured(options?: Omit<UseQueryOptions<boolean, E
  */
 export function useLocalAIStatus(
   service: 'ollama' | 'whisper',
-  options?: Omit<UseQueryOptions<any, Error>, 'queryKey' | 'queryFn'>
+  options?: Omit<UseQueryOptions<{ installed: boolean; running: boolean; version?: string }, Error>, 'queryKey' | 'queryFn'>
 ) {
   return useQuery({
     queryKey: ['localai-status', service],
@@ -267,7 +267,7 @@ export function useLocalAIStatus(
  */
 export function useInstalledModels(
   service: 'ollama' | 'whisper',
-  options?: Omit<UseQueryOptions<any, Error>, 'queryKey' | 'queryFn'>
+  options?: Omit<UseQueryOptions<Array<{ id: string; name: string }>, Error>, 'queryKey' | 'queryFn'>
 ) {
   return useQuery({
     queryKey: ['installed-models', service],
@@ -283,7 +283,7 @@ export function useInstalledModels(
 /**
  * Hook for getting user teams
  */
-export function useUserTeams(options?: Omit<UseQueryOptions<any, Error>, 'queryKey' | 'queryFn'>) {
+export function useUserTeams(options?: Omit<UseQueryOptions<Array<{ id: string; name: string }>, Error>, 'queryKey' | 'queryFn'>) {
   return useQuery({
     queryKey: ['user-teams'],
     queryFn: async () => {
@@ -300,7 +300,7 @@ export function useUserTeams(options?: Omit<UseQueryOptions<any, Error>, 'queryK
  */
 export function useTeamDetails(
   teamId: string,
-  options?: Omit<UseQueryOptions<any, Error>, 'queryKey' | 'queryFn'>
+  options?: Omit<UseQueryOptions<{ id: string; name: string; description?: string } | null, Error>, 'queryKey' | 'queryFn'>
 ) {
   return useQuery({
     queryKey: ['team-details', teamId],
@@ -319,7 +319,7 @@ export function useTeamDetails(
  */
 export function useTeamMembers(
   teamId: string,
-  options?: Omit<UseQueryOptions<any, Error>, 'queryKey' | 'queryFn'>
+  options?: Omit<UseQueryOptions<Array<{ id: string; name: string; role: string }>, Error>, 'queryKey' | 'queryFn'>
 ) {
   return useQuery({
     queryKey: ['team-members', teamId],
@@ -336,7 +336,7 @@ export function useTeamMembers(
 /**
  * Hook for getting current team
  */
-export function useCurrentTeam(options?: Omit<UseQueryOptions<any, Error>, 'queryKey' | 'queryFn'>) {
+export function useCurrentTeam(options?: Omit<UseQueryOptions<{ id: string; name: string } | null, Error>, 'queryKey' | 'queryFn'>) {
   return useQuery({
     queryKey: ['current-team'],
     queryFn: async () => {
@@ -353,7 +353,7 @@ export function useCurrentTeam(options?: Omit<UseQueryOptions<any, Error>, 'quer
  */
 export function useActiveSessions(
   teamId: string,
-  options?: Omit<UseQueryOptions<any, Error>, 'queryKey' | 'queryFn'>
+  options?: Omit<UseQueryOptions<Array<{ id: string; name: string; participants: number }>, Error>, 'queryKey' | 'queryFn'>
 ) {
   return useQuery({
     queryKey: ['active-sessions', teamId],
@@ -373,7 +373,7 @@ export function useActiveSessions(
 export function useSessionNotes(
   sessionId: string,
   teamId: string,
-  options?: Omit<UseQueryOptions<any, Error>, 'queryKey' | 'queryFn'>
+  options?: Omit<UseQueryOptions<Array<{ id: string; content: string; created_at: number }>, Error>, 'queryKey' | 'queryFn'>
 ) {
   return useQuery({
     queryKey: ['session-notes', sessionId, teamId],
@@ -438,7 +438,7 @@ export function useIPCEventListener<T extends IPCEventName>(
   useEffect(() => {
     if (!api) return;
 
-    const listener = (_: any, data: IPCEventData<T>) => {
+    const listener = (_: unknown, data: IPCEventData<T>) => {
       handler(data);
     };
 
@@ -453,21 +453,21 @@ export function useIPCEventListener<T extends IPCEventName>(
 /**
  * Hook for handling user state changes
  */
-export function useUserStateListener(handler: (user: any) => void) {
+export function useUserStateListener(handler: (user: { id: string; email: string } | null) => void) {
   useIPCEventListener('user-state-changed', handler);
 }
 
 /**
  * Hook for handling team creation events
  */
-export function useTeamCreatedListener(handler: (team: any) => void) {
+export function useTeamCreatedListener(handler: (team: { id: string; name: string }) => void) {
   useIPCEventListener('team:created', handler);
 }
 
 /**
  * Hook for handling session sharing events
  */
-export function useSessionSharedListener(handler: (session: any) => void) {
+export function useSessionSharedListener(handler: (session: { id: string; name: string }) => void) {
   useIPCEventListener('collaboration:session-shared', handler);
 }
 

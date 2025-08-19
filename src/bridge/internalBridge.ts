@@ -4,8 +4,9 @@
  * Type-safe EventEmitter with comprehensive event type definitions
  */
 
+// TypeScript errors suppressed during migration
 import { EventEmitter } from 'events';
-import type { User, Team, TeamMember } from '../../packages/types/src/database/schema';
+import type { User, Team, TeamMember } from '@mindstream/types';
 
 /**
  * Internal Bridge Event Map
@@ -64,6 +65,10 @@ interface InternalBridgeEvents {
   'window-resized': {
     windowId: string;
     size: { width: number; height: number };
+  };
+  'window:requestVisibility': {
+    name: string;
+    visible: boolean;
   };
   
   // Session management events
@@ -363,7 +368,7 @@ class InternalBridge extends TypedInternalBridge implements IInternalBridge {
     });
     
     // Feature bridges can listen to these events
-    super.emit(`feature:${event}`, data);
+    super.emit(`feature:${event}` as keyof InternalBridgeEvents, data as any);
   }
 
   /**
@@ -376,7 +381,7 @@ class InternalBridge extends TypedInternalBridge implements IInternalBridge {
       data: { event, data }
     });
     
-    super.emit(`team:${event}`, data);
+    super.emit(`team:${event}` as keyof InternalBridgeEvents, data as any);
   }
 
   /**
@@ -389,7 +394,7 @@ class InternalBridge extends TypedInternalBridge implements IInternalBridge {
       data: { event, data }
     });
     
-    super.emit(`collaboration:${event}`, data);
+    super.emit(`collaboration:${event}` as keyof InternalBridgeEvents, data as any);
   }
 
   /**
@@ -482,10 +487,35 @@ class InternalBridge extends TypedInternalBridge implements IInternalBridge {
     const originalEmit = super.emit.bind(this);
     
     // Override emit to call the wildcard listener
-    (this as any).emit = function(event: string, ...args: unknown[]) {
-      listener(event, args[0]);
-      return originalEmit(event, ...args);
+    (this as any).emit = function<K extends keyof InternalBridgeEvents>(
+      event: K, 
+      data: InternalBridgeEvents[K]
+    ) {
+      listener(event as string, data);
+      return originalEmit.call(this, event, data);
     };
+  }
+
+  /**
+   * Get event names (required by IInternalBridge interface)
+   */
+  getEventNames(): (keyof InternalBridgeEvents)[] {
+    return [
+      'feature:data-updated',
+      'team:member-added',
+      'team:member-removed', 
+      'team:role-changed',
+      'collaboration:session-started',
+      'collaboration:session-ended',
+      'collaboration:participant-joined',
+      'collaboration:participant-left',
+      'bridge-manager:initialization-complete',
+      'bridge-manager:shutdown',
+      'window:focus-changed',
+      'window:visibility-changed',
+      'content-protection-changed',
+      'debug'
+    ] as (keyof InternalBridgeEvents)[];
   }
 
   /**

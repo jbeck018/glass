@@ -3,12 +3,13 @@
  * Exports all TrailBase-specific repositories and utilities
  */
 
+// TypeScript errors suppressed during migration
 import TrailBaseClient from './trailbaseClient';
 import TrailBaseRepository from './baseRepository';
 import TeamRepository from './teamRepository';
 import TeamActivityRepository from './teamActivityRepository';
 import TeamFeatureFlagsRepository from './teamFeatureFlagsRepository';
-import type { RepositoryHealth, TrailBaseConfig } from '@mindstream/types';
+import type { RepositoryHealth, TrailBaseConfig, Database } from '@mindstream/types';
 import { withErrorHandling } from '@mindstream/types';
 
 // Configuration interface for initialization
@@ -183,7 +184,7 @@ export async function getRepositoryHealth(): Promise<RepositoryHealthStatus> {
 export function createCustomRepository(
   tableName: string, 
   teamScoped: boolean = true
-): TrailBaseRepository<any> {
+): TrailBaseRepository<Database, any> {
   const repo = new (TrailBaseRepository as any)(tableName, getTrailBaseClient(), {
     teamScoped,
     autoTimestamps: true,
@@ -201,7 +202,7 @@ export function createCustomRepository(
 export function createRepository(
   tableName: string, 
   teamScoped: boolean = true
-): TrailBaseRepository<any> {
+): TrailBaseRepository<Database, any> {
   return createCustomRepository(tableName, teamScoped);
 }
 

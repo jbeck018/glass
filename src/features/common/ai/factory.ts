@@ -23,7 +23,7 @@ import {
   FactoryChatMessage,
   AvailableProviders,
   AIProviderFactory
-} from '../../../../packages/types/src/ai/providers';
+} from '@mindstream/types';
 
 /**
  * Built-in provider configurations with strict typing
@@ -33,7 +33,10 @@ const PROVIDERS: FactoryProviderRegistry = {
     name: 'OpenAI',
     handler: () => require("./providers/openai"),
     llmModels: [
-      { id: 'gpt-4.1', name: 'GPT-4.1' },
+      { id: 'gpt-4-turbo-preview', name: 'GPT-4 Turbo' },
+      { id: 'gpt-4o', name: 'GPT-4o' },
+      { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
+      { id: 'gpt-3.5-turbo', name: 'GPT-3.5 Turbo' },
     ],
     sttModels: [
       { id: 'gpt-4o-mini-transcribe', name: 'GPT-4o Mini Transcribe' }
@@ -44,7 +47,10 @@ const PROVIDERS: FactoryProviderRegistry = {
     name: 'OpenAI (Glass)',
     handler: () => require("./providers/openai"),
     llmModels: [
-      { id: 'gpt-4.1-glass', name: 'GPT-4.1 (glass)' },
+      { id: 'gpt-4-turbo-preview-glass', name: 'GPT-4 Turbo (glass)' },
+      { id: 'gpt-4o-glass', name: 'GPT-4o (glass)' },
+      { id: 'gpt-4o-mini-glass', name: 'GPT-4o Mini (glass)' },
+      { id: 'gpt-3.5-turbo-glass', name: 'GPT-3.5 Turbo (glass)' },
     ],
     sttModels: [
       { id: 'gpt-4o-mini-transcribe-glass', name: 'GPT-4o Mini Transcribe (glass)' }
@@ -55,7 +61,9 @@ const PROVIDERS: FactoryProviderRegistry = {
     name: 'Gemini',
     handler: () => require("./providers/gemini"),
     llmModels: [
-      { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' },
+      { id: 'gemini-2.0-flash-exp', name: 'Gemini 2.0 Flash' },
+      { id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro' },
+      { id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash' },
     ],
     sttModels: [
       { id: 'gemini-live-2.5-flash-preview', name: 'Gemini Live 2.5 Flash' }
@@ -67,6 +75,8 @@ const PROVIDERS: FactoryProviderRegistry = {
     handler: () => require("./providers/anthropic"),
     llmModels: [
       { id: 'claude-3-5-sonnet-20241022', name: 'Claude 3.5 Sonnet' },
+      { id: 'claude-3-opus-20240229', name: 'Claude 3 Opus' },
+      { id: 'claude-3-haiku-20240307', name: 'Claude 3 Haiku' },
     ],
     sttModels: [],
   },
@@ -91,7 +101,7 @@ const PROVIDERS: FactoryProviderRegistry = {
     name: 'Whisper (Local)',
     handler: () => {
       // This needs to remain a function due to its conditional logic for renderer/main process
-      if (typeof window === 'undefined') {
+      if (typeof globalThis.window === 'undefined') {
         const { WhisperProvider } = require("./providers/whisper");
         return new WhisperProvider();
       }

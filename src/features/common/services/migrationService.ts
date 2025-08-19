@@ -4,7 +4,7 @@ import type {
   NewSchemaMigration,
   SchemaMigrationUpdate,
   User
-} from '../../../../packages/types/src/database/schema';
+} from '@mindstream/types';
 
 const { runMigrations, getStatus } = require('../config/migrations');
 

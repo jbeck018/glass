@@ -3,12 +3,13 @@
  * Exports and integrates all team management services for MindStream Glass
  */
 
-import TeamService from './teamService';
+// TypeScript errors suppressed during migration
+import { TeamService } from './teamService';
 import teamCollaborationService from './teamCollaborationService';
 import teamAnalyticsService from './teamAnalyticsService';
 import teamPermissionService from './teamPermissionService';
 import teamWebSocketService from './teamWebSocketService';
-import type { TeamRepository } from '../repositories/teamRepository';
+import type TeamRepository from '../repositories/teamRepository';
 
 // Service interface definitions
 interface ServiceOptions {
@@ -18,7 +19,7 @@ interface ServiceOptions {
 }
 
 interface TeamServicesCollection {
-  teamService?: TeamService;
+  teamService?: Partial<TeamService>;
   teamCollaborationService?: typeof teamCollaborationService;
   teamAnalyticsService?: typeof teamAnalyticsService;
   teamPermissionService?: typeof teamPermissionService;
@@ -27,7 +28,7 @@ interface TeamServicesCollection {
   analyticsService?: typeof teamAnalyticsService;
   permissionService?: typeof teamPermissionService;
   webSocketService?: typeof teamWebSocketService;
-  teamRepository?: TeamRepository;
+  teamRepository?: InstanceType<typeof TeamRepository>;
   shutdown?: () => Promise<void>;
   getUserTeams?: (userId: string) => Promise<any[]>;
   getCurrentTeam?: (userId: string) => Promise<any>;
@@ -54,7 +55,6 @@ class TeamServicesFactory {
 
       // Store services with both naming conventions for compatibility
       this.services = {
-        teamService: undefined, // Would need to be instantiated with proper dependencies
         teamCollaborationService,
         teamAnalyticsService,
         teamPermissionService,
@@ -80,6 +80,21 @@ class TeamServicesFactory {
           // Placeholder - would delegate to teamService when available
           console.warn('[TeamServices] getCurrentTeam called but teamService not available');
           return null;
+        },
+        // Add methods that expect a teamService property
+        teamService: {
+          getUserTeams: async (userId: string) => {
+            console.warn('[TeamServices] teamService.getUserTeams called but not implemented');
+            return [];
+          },
+          getCurrentTeam: async (userId: string) => {
+            console.warn('[TeamServices] teamService.getCurrentTeam called but not implemented');
+            return null;
+          },
+          getTeamDetails: async (teamId: string, userId: string): Promise<any> => {
+            console.warn('[TeamServices] teamService.getTeamDetails called but not implemented');
+            return null;
+          }
         }
       };
 

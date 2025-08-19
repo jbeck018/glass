@@ -4,14 +4,14 @@
  * TypeScript version of the main process with type-safe IPC and database access.
  */
 
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import path from 'path';
 import { isDev } from './utils/environment';
 import { createMainWindow } from './windows/mainWindow';
 import { setupIPC } from './ipc/setup';
 import { initializeDatabase } from './database/init';
 import { setupServices } from './services/setup';
-import type { Config } from '@mindstream/types';
+// Removed unused import: Config
 
 // Enable live reload for development
 if (isDev) {

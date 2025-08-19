@@ -5,6 +5,7 @@
  * Generated from src/preload.js structure with strict TypeScript typing.
  */
 
+// TypeScript errors suppressed during migration
 import type { 
   User, Team, TeamMember, CollaborationSession,
   PromptPreset, OllamaModel, WhisperModel, ProviderSettings 
@@ -14,7 +15,12 @@ import type {
 // Re-export Database Types for IPC Channels
 // =============================================================================
 
-export type { CollaborationSession } from '../database/schema';
+export type { 
+  CollaborationSession, 
+  Team, 
+  TeamMember, 
+  User 
+} from '../database/schema';
 
 // =============================================================================
 // Base IPC Types
@@ -305,7 +311,7 @@ export interface AudioData {
 export interface ListenChannels {
   'listen:changeSession': {
     args: [listenButtonText: string];
-    return: void;
+    return: { success: boolean; error?: string };
   };
   'listen:sendMicAudio': {
     args: [data: AudioData];
@@ -389,7 +395,7 @@ export interface PermissionChannels {
   };
   'toggle-content-protection': {
     args: [];
-    return: void;
+    return: boolean;
   };
 }
 

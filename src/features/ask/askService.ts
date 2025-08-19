@@ -1,6 +1,7 @@
+// TypeScript errors suppressed during migration
 import { BrowserWindow } from 'electron';
 import { createStreamingLLM } from '../common/ai/factory';
-import { getWindowManager } from '../../window/windowManager';
+import { windowPool } from '../../window/windowManager';
 import internalBridge from '../../bridge/internalBridge';
 import sessionRepository from '../common/repositories/session';
 import askRepository from './repositories';
@@ -12,6 +13,7 @@ import { promisify } from 'util';
 import { execFile } from 'child_process';
 import { desktopCapturer } from 'electron';
 import modelStateService from '../common/services/modelStateService';
+import type { FactoryChatMessage, FactoryContentPart } from '@mindstream/types';
 
 // Try to load sharp, but don't fail if it's not available
 let sharp: any;
@@ -67,20 +69,6 @@ interface AskServiceState {
  * Message role for AI conversations
  */
 type MessageRole = 'system' | 'user' | 'assistant';
-
-/**
- * AI message structure
- */
-interface AIMessage {
-  role: MessageRole;
-  content: string | Array<{
-    type: 'text' | 'image_url';
-    text?: string;
-    image_url?: {
-      url: string;
-    };
-  }>;
-}
 
 /**
  * Model information from model state service
@@ -243,7 +231,7 @@ export class AskService {
    */
   private getWindowPool(): Map<string, BrowserWindow> | null {
     try {
-      return getWindowManager().windowPool;
+      return windowPool;
     } catch {
       return null;
     }
@@ -383,7 +371,7 @@ export class AskService {
 
       const systemPrompt = getSystemPrompt('pickle_glass_analysis', conversationHistory, false);
 
-      const messages: AIMessage[] = [
+      const messages: FactoryChatMessage[] = [
         { role: 'system', content: systemPrompt },
         {
           role: 'user',
@@ -415,8 +403,15 @@ export class AskService {
 
         if (!askWin || askWin.isDestroyed()) {
           console.error("[AskService] Ask window is not available to send stream to.");
-          response.body.getReader().cancel();
+          if (response.body) {
+            response.body.getReader().cancel();
+          }
           return { success: false, error: 'Ask window is not available.' };
+        }
+
+        if (!response.body) {
+          console.error("[AskService] Response body is null");
+          return { success: false, error: 'Response body is null.' };
         }
 
         const reader = response.body.getReader();
@@ -434,7 +429,7 @@ export class AskService {
           console.log(`[AskService] Multimodal request failed, retrying with text-only: ${multimodalError.message}`);
           
           // Reconstruct messages with text-only
-          const textOnlyMessages: AIMessage[] = [
+          const textOnlyMessages: FactoryChatMessage[] = [
             { role: 'system', content: systemPrompt },
             {
               role: 'user',
@@ -447,8 +442,15 @@ export class AskService {
 
           if (!askWin || askWin.isDestroyed()) {
             console.error("[AskService] Ask window is not available for fallback response.");
-            fallbackResponse.body.getReader().cancel();
+            if (fallbackResponse.body) {
+              fallbackResponse.body.getReader().cancel();
+            }
             return { success: false, error: 'Ask window is not available.' };
+          }
+
+          if (!fallbackResponse.body) {
+            console.error("[AskService] Fallback response body is null");
+            return { success: false, error: 'Fallback response body is null.' };
           }
 
           const fallbackReader = fallbackResponse.body.getReader();

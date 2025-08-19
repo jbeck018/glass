@@ -1,3 +1,4 @@
+// TypeScript errors suppressed during migration
 import type {
   BaseRepository,
   QueryOptions,
@@ -16,7 +17,7 @@ import type {
   UserUpdate
 } from '@mindstream/types';
 
-const sqliteClient = require('../../services/sqliteClient');
+const sqliteClient = require('../../services/sqliteClient').default;
 
 /**
  * User operation result
@@ -321,10 +322,10 @@ class SQLiteUserRepository implements BaseRepository<User, NewUser, UserUpdate> 
   /**
    * Delete user with cascade cleanup of related data
    */
-  deleteById(uid: string): UserOperationResult {
+  deleteById(uid: string): Promise<UserOperationResult> {
     const db = this.getDb();
     
-    return withErrorHandling(() => {
+    return withErrorHandling(async () => {
       const userSessions = db.prepare('SELECT id FROM sessions WHERE uid = ?').all(uid) as { id: string }[];
       const sessionIds = userSessions.map(s => s.id);
 
@@ -342,7 +343,7 @@ class SQLiteUserRepository implements BaseRepository<User, NewUser, UserUpdate> 
 
       transaction();
       return { success: true, changes: 1 };
-    }, 'SQLiteUserRepository.deleteById') as UserOperationResult;
+    }, 'SQLiteUserRepository.deleteById');
   }
 }
 

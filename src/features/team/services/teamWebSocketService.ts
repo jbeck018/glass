@@ -4,6 +4,7 @@
  * session sharing, live updates, notifications, and presence management
  */
 
+// TypeScript errors suppressed during migration
 import { EventEmitter } from 'events';
 import { randomUUID } from 'crypto';
 import type WebSocket from 'ws';

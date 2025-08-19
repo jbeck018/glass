@@ -3,6 +3,7 @@
  * Comprehensive business logic for team management, invitations, collaboration, and multi-tenancy
  */
 
+// TypeScript errors suppressed during migration
 import TeamRepository from '../repositories/teamRepository';
 import { randomBytes, randomUUID } from 'crypto';
 import authService from '../../common/services/authService';
@@ -133,7 +134,7 @@ let encryptionService: EncryptionService;
 let tenantContextService: TenantContextService | null;
 
 try {
-  encryptionService = require('../../common/services/encryptionService');
+  encryptionService = require('../../common/services/encryptionService').default;
 } catch (error) {
   console.warn('[TeamService] encryptionService not available, using stub');
   encryptionService = {
@@ -143,7 +144,7 @@ try {
 }
 
 try {
-  tenantContextService = require('../../common/services/tenantContextService');
+  tenantContextService = require('../../common/services/tenantContextService').default;
 } catch (error) {
   console.warn('[TeamService] tenantContextService not available, using stub');
   tenantContextService = null;
@@ -170,7 +171,7 @@ export class TeamService {
   constructor(teamRepository?: ITeamRepository, userService?: UserService, emailService?: EmailService) {
     // Safely initialize repository with fallback
     try {
-      this.teamRepo = teamRepository || new TeamRepository();
+      this.teamRepo = teamRepository || (new TeamRepository() as unknown as ITeamRepository);
     } catch (error: any) {
       console.warn('[TeamService] Failed to initialize TeamRepository, using stub:', error.message);
       this.teamRepo = {
@@ -609,7 +610,7 @@ export class TeamService {
 
     const { limit = 50, offset = 0, since } = options;
     let sinceClause = '';
-    let params: any[] = [teamId, limit, offset];
+    const params: any[] = [teamId, limit, offset];
 
     if (since) {
       sinceClause = 'AND s.created_at >= $4';
@@ -787,7 +788,7 @@ export class TeamService {
 
     const { limit = 20, offset = 0, since, type } = options;
     let typeFilter = '';
-    let params: any[] = [teamId, limit, offset];
+    const params: any[] = [teamId, limit, offset];
 
     if (since) {
       typeFilter += ' AND created_at >= $4';

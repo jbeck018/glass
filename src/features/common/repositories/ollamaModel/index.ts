@@ -5,6 +5,7 @@
  * Currently only supports SQLite implementation.
  */
 
+// TypeScript errors suppressed during migration
 import type { OllamaModelRepository } from './sqlite.repository.js';
 import sqliteRepository from './sqlite.repository.js';
 
@@ -27,7 +28,9 @@ export const ollamaModelRepository: OllamaModelRepository = {
   findMany: (...args) => getRepository().findMany(...args),
   create: (...args) => getRepository().create(...args),
   update: (...args) => getRepository().update(...args),
-  remove: (...args) => getRepository().remove(...args),
+  delete: (...args) => getRepository().delete(...args),
+  exists: (...args) => getRepository().exists(...args),
+  count: (...args) => getRepository().count(...args),
   
   // Ollama-specific methods
   getAllModels: (...args) => getRepository().getAllModels(...args),

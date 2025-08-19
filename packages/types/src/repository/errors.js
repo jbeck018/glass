@@ -68,7 +68,7 @@ function createRepositoryError(type, message, options) {
  * Create a not found error
  */
 function createNotFoundError(resourceType, id, details) {
-    return createRepositoryError('NOT_FOUND', `${resourceType} with id '${id}' not found`, { code: 'RESOURCE_NOT_FOUND', details });
+    return createRepositoryError('NOT_FOUND', `${resourceType} with id '${id}' not found`, { code: 'RESOURCE_NOT_FOUND', details: details || {} });
 }
 /**
  * Create a validation error
@@ -76,22 +76,22 @@ function createNotFoundError(resourceType, id, details) {
 function createValidationError(message, field, value) {
     const details = {};
     if (field)
-        details.field = field;
+        details['field'] = field;
     if (value !== undefined)
-        details.value = value;
-    return createRepositoryError('VALIDATION_ERROR', message, { code: 'VALIDATION_FAILED', details });
+        details['value'] = value;
+    return createRepositoryError('VALIDATION_ERROR', message, Object.keys(details).length > 0 ? { code: 'VALIDATION_FAILED', details } : { code: 'VALIDATION_FAILED' });
 }
 /**
  * Create a constraint violation error
  */
 function createConstraintError(constraint, message, details) {
-    return createRepositoryError('CONSTRAINT_VIOLATION', message, { code: constraint, details });
+    return createRepositoryError('CONSTRAINT_VIOLATION', message, { code: constraint, details: details || {} });
 }
 /**
  * Create a connection error
  */
 function createConnectionError(message, cause) {
-    return createRepositoryError('CONNECTION_ERROR', message, { code: 'CONNECTION_FAILED', cause });
+    return createRepositoryError('CONNECTION_ERROR', message, cause ? { code: 'CONNECTION_FAILED', cause } : { code: 'CONNECTION_FAILED' });
 }
 /**
  * Create a permission denied error
@@ -203,7 +203,7 @@ function convertDatabaseError(error, context) {
  * Retry function for operations that may fail temporarily
  */
 async function withRetry(operation, maxRetries = 3, delay = 1000) {
-    let lastError;
+    let lastError = new Error('No attempts made');
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
             return await operation();

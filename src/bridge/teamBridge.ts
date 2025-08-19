@@ -21,7 +21,7 @@ import type {
   Team,
   TeamMember,
   User
-} from '../../packages/types/src/ipc/channels';
+} from '@mindstream/types';
 
 const authService = require('../features/common/services/authService').default;
 const { performance } = require('perf_hooks');
@@ -707,7 +707,7 @@ class TeamBridge implements ITeamBridge {
           throw new Error('Insufficient permissions to view analytics');
         }
 
-        const analytics = await tas.getTeamAnalytics(data.teamId, data.options);
+        const analytics = await tas.getTeamAnalytics(data.teamId, data.options as any);
         
         const duration = performance.now() - startTime;
         console.log(`[TeamBridge] Retrieved team analytics in ${duration.toFixed(2)}ms`);

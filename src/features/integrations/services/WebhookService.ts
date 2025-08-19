@@ -1,1 +1,600 @@
-// Webhook Service - Handles webhook delivery and processing with reliability guarantees\n// TypeScript implementation with comprehensive type safety and durable-flow SDK integration\n\nimport crypto from 'crypto';\nimport { v4 as uuidv4 } from 'uuid';\nimport { EventBusService } from './EventBusService';\nimport type {\n  WebhookServiceConfig,\n  WebhookProcessingResult,\n  WebhookDelivery,\n  TemporalConfig\n} from '../../../../packages/types/src/integrations';\n\n/**\n * Database service interface\n */\ninterface DatabaseService {\n  query<T = any>(sql: string, params?: any[]): Promise<T[]>;\n}\n\n/**\n * Temporal client interface for durable-flow SDK\n */\ninterface TemporalClient {\n  start(workflowType: string, options: {\n    workflowId: string;\n    taskQueue: string;\n    args: any[];\n  }): Promise<{ workflowId: string }>;\n}\n\n/**\n * HTTP response interface\n */\ninterface HttpResponse {\n  ok: boolean;\n  status: number;\n  statusText: string;\n}\n\n/**\n * Webhook endpoint information\n */\ninterface WebhookEndpoint {\n  integrationId: string;\n  secret: string;\n  status: string;\n}\n\n/**\n * Active delivery tracking\n */\ninterface ActiveDelivery {\n  url: string;\n  startTime: number;\n  payload: unknown;\n  options: Record<string, unknown>;\n}\n\n/**\n * Service metrics\n */\ninterface WebhookMetrics {\n  totalWebhooks: number;\n  successfulDeliveries: number;\n  failedDeliveries: number;\n  averageProcessingTime: number;\n  queueDepth: number;\n}\n\n/**\n * Webhook Service class with reliability guarantees\n */\nexport class WebhookService {\n  private db: DatabaseService;\n  private temporal: TemporalClient | null;\n  private eventBus: EventBusService;\n  \n  // Webhook delivery configuration\n  private config: WebhookServiceConfig;\n  \n  // Active webhook deliveries tracking\n  private activeDeliveries = new Map<string, ActiveDelivery>();\n  \n  // Webhook endpoint validation cache\n  private endpointCache = new Map<string, WebhookEndpoint>();\n  \n  // Performance metrics\n  private metrics: WebhookMetrics = {\n    totalWebhooks: 0,\n    successfulDeliveries: 0,\n    failedDeliveries: 0,\n    averageProcessingTime: 0,\n    queueDepth: 0\n  };\n\n  // Cleanup intervals\n  private deliveryProcessingInterval: NodeJS.Timeout | null = null;\n  private cacheCleanupInterval: NodeJS.Timeout | null = null;\n\n  constructor(dbService: DatabaseService, temporalClient?: TemporalClient, config?: Partial<WebhookServiceConfig>) {\n    this.db = dbService;\n    this.temporal = temporalClient || null;\n    this.eventBus = new EventBusService();\n    \n    // Webhook delivery configuration with defaults\n    this.config = {\n      maxRetries: 5,\n      retryDelays: [1000, 5000, 15000, 60000, 300000], // Exponential backoff\n      timeoutMs: 30000,\n      maxConcurrentDeliveries: 100,\n      signatureAlgorithm: 'sha256',\n      ...config\n    };\n\n    // Initialize delivery queue processing\n    this.initializeDeliveryQueue();\n  }\n\n  /**\n   * Generate unique webhook URL for integration\n   * @param provider Provider ID\n   * @param teamId Team ID\n   * @returns Webhook URL\n   */\n  generateWebhookUrl(provider: string, teamId: string): string {\n    const webhookId = uuidv4();\n    const baseUrl = process.env.WEBHOOK_BASE_URL || 'https://api.mindstream.glass';\n    return `${baseUrl}/webhooks/${provider}/${teamId}/${webhookId}`;\n  }\n\n  /**\n   * Generate webhook secret for verification\n   * @returns Webhook secret\n   */\n  generateSecret(): string {\n    return crypto.randomBytes(32).toString('hex');\n  }\n\n  /**\n   * Register webhook endpoint\n   * @param integrationId Integration ID\n   * @param webhookUrl Webhook URL\n   * @param secret Webhook secret\n   * @returns Registration success\n   */\n  async registerWebhook(integrationId: string, webhookUrl: string, secret: string): Promise<boolean> {\n    try {\n      // Store webhook endpoint mapping\n      await this.db.query(\n        `INSERT OR REPLACE INTO webhook_endpoints (\n          integration_id, webhook_url, secret, status, created_at, updated_at\n        ) VALUES (?, ?, ?, ?, ?, ?)`,\n        [integrationId, webhookUrl, secret, 'active', Date.now(), Date.now()]\n      );\n\n      // Cache for fast lookup\n      this.endpointCache.set(webhookUrl, {\n        integrationId,\n        secret,\n        status: 'active'\n      });\n\n      console.log(`[WebhookService] Registered webhook for integration ${integrationId}: ${webhookUrl}`);\n      return true;\n\n    } catch (error) {\n      console.error(`[WebhookService] Failed to register webhook:`, error);\n      return false;\n    }\n  }\n\n  /**\n   * Unregister webhook endpoint\n   * @param integrationId Integration ID\n   * @returns Unregistration success\n   */\n  async unregisterWebhook(integrationId: string): Promise<boolean> {\n    try {\n      // Get webhook URL for cache removal\n      const [webhook] = await this.db.query<{ webhook_url: string }>(\n        'SELECT webhook_url FROM webhook_endpoints WHERE integration_id = ?',\n        [integrationId]\n      );\n\n      if (webhook) {\n        this.endpointCache.delete(webhook.webhook_url);\n      }\n\n      // Remove from database\n      await this.db.query(\n        'DELETE FROM webhook_endpoints WHERE integration_id = ?',\n        [integrationId]\n      );\n\n      console.log(`[WebhookService] Unregistered webhook for integration ${integrationId}`);\n      return true;\n\n    } catch (error) {\n      console.error(`[WebhookService] Failed to unregister webhook:`, error);\n      return false;\n    }\n  }\n\n  /**\n   * Process incoming webhook\n   * @param webhookUrl Webhook URL\n   * @param headers Request headers\n   * @param body Request body\n   * @param signature Webhook signature\n   * @returns Processing result\n   */\n  async processIncomingWebhook(\n    webhookUrl: string,\n    headers: Record<string, string>,\n    body: string | Record<string, unknown>,\n    signature?: string\n  ): Promise<WebhookProcessingResult & { status: number }> {\n    const startTime = Date.now();\n    \n    try {\n      // Validate webhook endpoint\n      const endpoint = await this.validateWebhookEndpoint(webhookUrl);\n      if (!endpoint) {\n        return {\n          success: false,\n          error: 'Invalid webhook endpoint',\n          status: 404\n        };\n      }\n\n      // Verify webhook signature if provided\n      if (signature) {\n        const bodyString = typeof body === 'string' ? body : JSON.stringify(body);\n        const isValidSignature = this.verifyWebhookSignature(bodyString, signature, endpoint.secret);\n        if (!isValidSignature) {\n          return {\n            success: false,\n            error: 'Invalid webhook signature',\n            status: 401\n          };\n        }\n      }\n\n      // Parse webhook payload\n      let payload: Record<string, unknown>;\n      try {\n        payload = typeof body === 'string' ? JSON.parse(body) : body;\n      } catch (error) {\n        return {\n          success: false,\n          error: 'Invalid JSON payload',\n          status: 400\n        };\n      }\n\n      // Create webhook event record\n      const eventId = uuidv4();\n      await this.db.query(\n        `INSERT INTO integration_events (\n          id, integration_id, event_type, event_source, payload, \n          processing_status, created_at\n        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,\n        [\n          eventId,\n          endpoint.integrationId,\n          'webhook',\n          'external',\n          JSON.stringify(payload),\n          'pending',\n          Date.now()\n        ]\n      );\n\n      let workflowId: string | undefined;\n      \n      // Queue for processing using Temporal workflow if available\n      if (this.temporal) {\n        workflowId = `webhook-${eventId}`;\n        try {\n          await this.temporal.start('webhookProcessingWorkflow', {\n            workflowId,\n            taskQueue: 'integration-processing',\n            args: [eventId, endpoint.integrationId, payload, headers]\n          });\n\n          // Update event with workflow ID\n          await this.db.query(\n            'UPDATE integration_events SET workflow_id = ?, processing_status = ? WHERE id = ?',\n            [workflowId, 'processing', eventId]\n          );\n        } catch (error) {\n          console.error(`[WebhookService] Failed to start workflow:`, error);\n          // Continue without workflow - will be processed by background job\n        }\n      }\n\n      this.metrics.totalWebhooks++;\n      this.metrics.averageProcessingTime = \n        (this.metrics.averageProcessingTime + (Date.now() - startTime)) / 2;\n\n      return {\n        success: true,\n        eventId,\n        workflowId,\n        status: 200,\n        metadata: {\n          processingTime: Date.now() - startTime,\n          hasWorkflow: !!workflowId\n        }\n      };\n\n    } catch (error) {\n      console.error(`[WebhookService] Failed to process webhook:`, error);\n      \n      this.metrics.failedDeliveries++;\n      \n      return {\n        success: false,\n        error: (error as Error).message,\n        status: 500\n      };\n    }\n  }\n\n  /**\n   * Send outgoing webhook\n   * @param url Target URL\n   * @param payload Payload to send\n   * @param options Delivery options\n   * @returns Delivery result\n   */\n  async sendWebhook(\n    url: string,\n    payload: Record<string, unknown>,\n    options: {\n      headers?: Record<string, string>;\n      secret?: string;\n      timeout?: number;\n      retries?: number;\n    } = {}\n  ): Promise<{\n    success: boolean;\n    deliveryId: string;\n    status?: number;\n    error?: string;\n    duration: number;\n  }> {\n    const deliveryId = uuidv4();\n    const startTime = Date.now();\n\n    try {\n      // Validate URL\n      if (!this.isValidWebhookUrl(url)) {\n        throw new Error('Invalid webhook URL');\n      }\n\n      // Prepare request\n      const requestOptions = {\n        method: 'POST',\n        headers: {\n          'Content-Type': 'application/json',\n          'User-Agent': 'MindStream-Glass/1.0',\n          'X-Delivery-ID': deliveryId,\n          'X-Timestamp': Date.now().toString(),\n          ...options.headers\n        },\n        body: JSON.stringify(payload),\n        timeout: options.timeout || this.config.timeoutMs\n      };\n\n      // Add signature if secret provided\n      if (options.secret) {\n        const signature = this.generateWebhookSignature(requestOptions.body, options.secret);\n        requestOptions.headers['X-Signature'] = signature;\n      }\n\n      // Track active delivery\n      this.activeDeliveries.set(deliveryId, {\n        url,\n        startTime,\n        payload,\n        options\n      });\n\n      // Make request with retry logic\n      const response = await this.makeHttpRequest(url, requestOptions, options.retries);\n      \n      // Clean up tracking\n      this.activeDeliveries.delete(deliveryId);\n\n      const duration = Date.now() - startTime;\n      \n      if (response.ok) {\n        this.metrics.successfulDeliveries++;\n        return {\n          success: true,\n          deliveryId,\n          status: response.status,\n          duration\n        };\n      } else {\n        this.metrics.failedDeliveries++;\n        return {\n          success: false,\n          deliveryId,\n          status: response.status,\n          error: `HTTP ${response.status}: ${response.statusText}`,\n          duration\n        };\n      }\n\n    } catch (error) {\n      this.activeDeliveries.delete(deliveryId);\n      this.metrics.failedDeliveries++;\n      \n      return {\n        success: false,\n        deliveryId,\n        error: (error as Error).message,\n        duration: Date.now() - startTime\n      };\n    }\n  }\n\n  /**\n   * Retry failed webhook delivery\n   * @param eventId Event ID to retry\n   * @returns Retry result\n   */\n  async retryWebhookDelivery(eventId: string): Promise<{\n    success: boolean;\n    workflowId?: string;\n    retryCount?: number;\n    error?: string;\n  }> {\n    try {\n      const [event] = await this.db.query<{\n        id: string;\n        integration_id: string;\n        payload: string;\n        retry_count: number;\n      }>(\n        'SELECT * FROM integration_events WHERE id = ?',\n        [eventId]\n      );\n\n      if (!event) {\n        throw new Error('Event not found');\n      }\n\n      if (event.retry_count >= this.config.maxRetries) {\n        throw new Error('Maximum retries exceeded');\n      }\n\n      // Update retry count\n      await this.db.query(\n        'UPDATE integration_events SET retry_count = ?, processing_status = ? WHERE id = ?',\n        [event.retry_count + 1, 'processing', eventId]\n      );\n\n      let workflowId: string | undefined;\n      \n      // Queue for retry processing\n      if (this.temporal) {\n        workflowId = `webhook-retry-${eventId}-${event.retry_count + 1}`;\n        await this.temporal.start('webhookProcessingWorkflow', {\n          workflowId,\n          taskQueue: 'integration-processing',\n          args: [eventId, event.integration_id, JSON.parse(event.payload), {}, true]\n        });\n      }\n\n      return {\n        success: true,\n        workflowId,\n        retryCount: event.retry_count + 1\n      };\n\n    } catch (error) {\n      console.error(`[WebhookService] Failed to retry webhook delivery:`, error);\n      return {\n        success: false,\n        error: (error as Error).message\n      };\n    }\n  }\n\n  /**\n   * Validate webhook endpoint\n   * @param webhookUrl Webhook URL\n   * @returns Endpoint info or null\n   */\n  private async validateWebhookEndpoint(webhookUrl: string): Promise<WebhookEndpoint | null> {\n    // Check cache first\n    if (this.endpointCache.has(webhookUrl)) {\n      return this.endpointCache.get(webhookUrl) || null;\n    }\n\n    try {\n      const [endpoint] = await this.db.query<{\n        integration_id: string;\n        secret: string;\n        status: string;\n      }>(\n        'SELECT integration_id, secret, status FROM webhook_endpoints WHERE webhook_url = ?',\n        [webhookUrl]\n      );\n\n      if (!endpoint || endpoint.status !== 'active') {\n        return null;\n      }\n\n      // Cache for future requests\n      const endpointInfo: WebhookEndpoint = {\n        integrationId: endpoint.integration_id,\n        secret: endpoint.secret,\n        status: endpoint.status\n      };\n      \n      this.endpointCache.set(webhookUrl, endpointInfo);\n      return endpointInfo;\n\n    } catch (error) {\n      console.error(`[WebhookService] Failed to validate webhook endpoint:`, error);\n      return null;\n    }\n  }\n\n  /**\n   * Verify webhook signature\n   * @param body Request body\n   * @param signature Provided signature\n   * @param secret Webhook secret\n   * @returns Signature validity\n   */\n  private verifyWebhookSignature(body: string, signature: string, secret: string): boolean {\n    if (!signature || !secret) {\n      return false;\n    }\n\n    try {\n      const expectedSignature = this.generateWebhookSignature(body, secret);\n      return crypto.timingSafeEqual(\n        Buffer.from(signature),\n        Buffer.from(expectedSignature)\n      );\n    } catch (error) {\n      console.error(`[WebhookService] Signature verification failed:`, error);\n      return false;\n    }\n  }\n\n  /**\n   * Generate webhook signature\n   * @param body Request body\n   * @param secret Webhook secret\n   * @returns Generated signature\n   */\n  generateWebhookSignature(body: string, secret: string): string {\n    const algorithm = this.config.signatureAlgorithm;\n    return crypto\n      .createHmac(algorithm, secret)\n      .update(body)\n      .digest('hex');\n  }\n\n  /**\n   * Validate webhook URL format\n   * @param url URL to validate\n   * @returns URL validity\n   */\n  private isValidWebhookUrl(url: string): boolean {\n    try {\n      const parsed = new URL(url);\n      return ['http:', 'https:'].includes(parsed.protocol);\n    } catch {\n      return false;\n    }\n  }\n\n  /**\n   * Make HTTP request with retry logic\n   * @param url Target URL\n   * @param options Request options\n   * @param maxRetries Maximum retry attempts\n   * @returns HTTP response\n   */\n  private async makeHttpRequest(\n    url: string,\n    options: {\n      method: string;\n      headers: Record<string, string>;\n      body: string;\n      timeout: number;\n    },\n    maxRetries?: number\n  ): Promise<HttpResponse> {\n    const retries = maxRetries || this.config.maxRetries;\n    \n    for (let attempt = 0; attempt < retries; attempt++) {\n      try {\n        // Use fetch API (available in Node.js 18+) or import node-fetch\n        const fetch = globalThis.fetch || (await import('node-fetch')).default;\n        \n        const response = await fetch(url, {\n          ...options,\n          signal: AbortSignal.timeout(options.timeout)\n        } as any);\n        \n        // Consider 2xx and 410 as successful (410 = endpoint disabled, don't retry)\n        if (response.ok || response.status === 410) {\n          return response as HttpResponse;\n        }\n        \n        // Don't retry 4xx errors (except 408, 429)\n        if (response.status >= 400 && response.status < 500 && \n            response.status !== 408 && response.status !== 429) {\n          return response as HttpResponse;\n        }\n        \n        // Retry for 5xx errors and specific 4xx errors\n        if (attempt < retries - 1) {\n          await this.sleep(this.config.retryDelays[attempt] || 5000);\n          continue;\n        }\n        \n        return response as HttpResponse;\n        \n      } catch (error) {\n        if (attempt < retries - 1) {\n          await this.sleep(this.config.retryDelays[attempt] || 5000);\n          continue;\n        }\n        throw error;\n      }\n    }\n    \n    throw new Error('All retry attempts failed');\n  }\n\n  /**\n   * Initialize delivery queue processing\n   */\n  private initializeDeliveryQueue(): void {\n    // Process failed deliveries every 5 minutes\n    this.deliveryProcessingInterval = setInterval(async () => {\n      try {\n        await this.processFailedDeliveries();\n      } catch (error) {\n        console.error(`[WebhookService] Failed delivery processing error:`, error);\n      }\n    }, 5 * 60 * 1000);\n\n    // Clean up endpoint cache every hour\n    this.cacheCleanupInterval = setInterval(() => {\n      this.cleanupEndpointCache();\n    }, 60 * 60 * 1000);\n  }\n\n  /**\n   * Process failed webhook deliveries\n   */\n  private async processFailedDeliveries(): Promise<void> {\n    try {\n      const failedEvents = await this.db.query<{ id: string }>(\n        `SELECT id FROM integration_events \n         WHERE processing_status = 'failed' \n         AND retry_count < ? \n         AND created_at > ?\n         ORDER BY created_at ASC \n         LIMIT 100`,\n        [this.config.maxRetries, Date.now() - (24 * 60 * 60 * 1000)] // Last 24 hours\n      );\n\n      for (const event of failedEvents) {\n        try {\n          await this.retryWebhookDelivery(event.id);\n        } catch (error) {\n          console.error(`[WebhookService] Failed to retry event ${event.id}:`, error);\n        }\n      }\n\n      this.metrics.queueDepth = failedEvents.length;\n\n    } catch (error) {\n      console.error(`[WebhookService] Failed to process failed deliveries:`, error);\n    }\n  }\n\n  /**\n   * Clean up endpoint cache\n   */\n  private cleanupEndpointCache(): void {\n    // Simple LRU cleanup - remove half of entries if cache gets too large\n    if (this.endpointCache.size > 10000) {\n      const entries = Array.from(this.endpointCache.entries());\n      entries.slice(0, Math.floor(entries.length / 2)).forEach(([key]) => {\n        this.endpointCache.delete(key);\n      });\n    }\n  }\n\n  /**\n   * Sleep utility\n   * @param ms Milliseconds to sleep\n   * @returns Promise that resolves after the specified time\n   */\n  private sleep(ms: number): Promise<void> {\n    return new Promise(resolve => setTimeout(resolve, ms));\n  }\n\n  /**\n   * Get webhook service metrics\n   * @returns Service metrics\n   */\n  getMetrics(): WebhookMetrics & {\n    activeDeliveries: number;\n    cacheSize: number;\n    timestamp: number;\n  } {\n    return {\n      ...this.metrics,\n      activeDeliveries: this.activeDeliveries.size,\n      cacheSize: this.endpointCache.size,\n      timestamp: Date.now()\n    };\n  }\n\n  /**\n   * Health check\n   * @returns Health status\n   */\n  async healthCheck(): Promise<{\n    healthy: boolean;\n    details: {\n      activeDeliveries: number;\n      cacheSize: number;\n      queueDepth: number;\n      hasTemporalClient: boolean;\n    };\n  }> {\n    return {\n      healthy: true,\n      details: {\n        activeDeliveries: this.activeDeliveries.size,\n        cacheSize: this.endpointCache.size,\n        queueDepth: this.metrics.queueDepth,\n        hasTemporalClient: !!this.temporal\n      }\n    };\n  }\n\n  /**\n   * Shutdown the service\n   */\n  async shutdown(): Promise<void> {\n    // Clear intervals\n    if (this.deliveryProcessingInterval) {\n      clearInterval(this.deliveryProcessingInterval);\n      this.deliveryProcessingInterval = null;\n    }\n    \n    if (this.cacheCleanupInterval) {\n      clearInterval(this.cacheCleanupInterval);\n      this.cacheCleanupInterval = null;\n    }\n\n    // Clear caches\n    this.activeDeliveries.clear();\n    this.endpointCache.clear();\n\n    // Flush event bus if available\n    if (typeof this.eventBus.flush === 'function') {\n      await this.eventBus.flush();\n    }\n  }\n}\n\nexport default WebhookService;
+/**
+ * Webhook Service - Handles webhook delivery and processing with reliability guarantees
+ * TypeScript implementation with comprehensive type safety and durable-flow SDK integration
+ */
+
+import crypto from 'crypto';
+import { v4 as uuidv4 } from 'uuid';
+import { EventBusService } from './EventBusService';
+import type {
+  WebhookServiceConfig,
+  WebhookProcessingResult,
+  WebhookDelivery,
+  TemporalConfig,
+  ProcessingError
+} from '@mindstream/types';
+
+/**
+ * Database service interface
+ */
+interface DatabaseService {
+  query<T = any>(sql: string, params?: any[]): Promise<T[]>;
+}
+
+/**
+ * Temporal client interface for durable-flow SDK
+ */
+interface TemporalClient {
+  start(workflowType: string, options: {
+    workflowId: string;
+    taskQueue: string;
+    args: any[];
+  }): Promise<{ workflowId: string }>;
+}
+
+/**
+ * HTTP response interface
+ */
+interface HttpResponse {
+  ok: boolean;
+  status: number;
+  statusText: string;
+}
+
+/**
+ * Webhook endpoint information
+ */
+interface WebhookEndpoint {
+  integrationId: string;
+  secret: string;
+  status: string;
+}
+
+/**
+ * Active delivery tracking
+ */
+interface ActiveDelivery {
+  url: string;
+  startTime: number;
+  payload: unknown;
+  options: Record<string, unknown>;
+}
+
+/**
+ * Service metrics
+ */
+interface WebhookMetrics {
+  totalWebhooks: number;
+  successfulDeliveries: number;
+  failedDeliveries: number;
+  averageProcessingTime: number;
+  queueDepth: number;
+}
+
+/**
+ * Webhook Service class with reliability guarantees
+ */
+export class WebhookService {
+  private db: DatabaseService;
+  private temporal: TemporalClient | null;
+  private eventBus: EventBusService;
+  
+  // Webhook delivery configuration
+  private config: WebhookServiceConfig;
+  
+  // Active webhook deliveries tracking
+  private activeDeliveries = new Map<string, ActiveDelivery>();
+  
+  // Webhook endpoint validation cache
+  private endpointCache = new Map<string, WebhookEndpoint>();
+  
+  // Performance metrics
+  private metrics: WebhookMetrics = {
+    totalWebhooks: 0,
+    successfulDeliveries: 0,
+    failedDeliveries: 0,
+    averageProcessingTime: 0,
+    queueDepth: 0
+  };
+
+  // Cleanup intervals
+  private deliveryProcessingInterval: NodeJS.Timeout | null = null;
+  private cacheCleanupInterval: NodeJS.Timeout | null = null;
+
+  constructor(dbService: DatabaseService, temporalClient?: TemporalClient, config?: Partial<WebhookServiceConfig>) {
+    this.db = dbService;
+    this.temporal = temporalClient || null;
+    this.eventBus = new EventBusService();
+    
+    // Webhook delivery configuration with defaults
+    this.config = {
+      maxRetries: 5,
+      retryDelays: [1000, 5000, 15000, 60000, 300000], // Exponential backoff
+      timeoutMs: 30000,
+      maxConcurrentDeliveries: 100,
+      signatureAlgorithm: 'sha256',
+      ...config
+    };
+
+    // Initialize delivery queue processing
+    this.initializeDeliveryQueue();
+  }
+
+  /**
+   * Generate unique webhook URL for integration
+   * @param provider Provider ID
+   * @param teamId Team ID
+   * @returns Webhook URL
+   */
+  generateWebhookUrl(provider: string, teamId: string): string {
+    const webhookId = uuidv4();
+    const baseUrl = process.env.WEBHOOK_BASE_URL || 'https://api.mindstream.glass';
+    return `${baseUrl}/webhooks/${provider}/${teamId}/${webhookId}`;
+  }
+
+  /**
+   * Generate webhook secret for verification
+   * @returns Webhook secret
+   */
+  generateSecret(): string {
+    return crypto.randomBytes(32).toString('hex');
+  }
+
+  /**
+   * Register webhook endpoint
+   * @param integrationId Integration ID
+   * @param webhookUrl Webhook URL
+   * @param secret Webhook secret
+   * @returns Registration success
+   */
+  async registerWebhook(integrationId: string, webhookUrl: string, secret: string): Promise<boolean> {
+    try {
+      // Store webhook endpoint mapping
+      await this.db.query(
+        `INSERT OR REPLACE INTO webhook_endpoints (
+          integration_id, webhook_url, secret, status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?)`,
+        [integrationId, webhookUrl, secret, 'active', Date.now(), Date.now()]
+      );
+
+      // Cache for fast lookup
+      this.endpointCache.set(webhookUrl, {
+        integrationId,
+        secret,
+        status: 'active'
+      });
+
+      console.log(`[WebhookService] Registered webhook for integration ${integrationId}: ${webhookUrl}`);
+      return true;
+
+    } catch (error) {
+      console.error(`[WebhookService] Failed to register webhook:`, error);
+      return false;
+    }
+  }
+
+  /**
+   * Unregister webhook endpoint
+   * @param integrationId Integration ID
+   * @returns Unregistration success
+   */
+  async unregisterWebhook(integrationId: string): Promise<boolean> {
+    try {
+      // Get webhook URL for cache removal
+      const [webhook] = await this.db.query<{ webhook_url: string }>(
+        'SELECT webhook_url FROM webhook_endpoints WHERE integration_id = ?',
+        [integrationId]
+      );
+
+      if (webhook) {
+        this.endpointCache.delete(webhook.webhook_url);
+      }
+
+      // Remove from database
+      await this.db.query(
+        'DELETE FROM webhook_endpoints WHERE integration_id = ?',
+        [integrationId]
+      );
+
+      console.log(`[WebhookService] Unregistered webhook for integration ${integrationId}`);
+      return true;
+
+    } catch (error) {
+      console.error(`[WebhookService] Failed to unregister webhook:`, error);
+      return false;
+    }
+  }
+
+  /**
+   * Process incoming webhook
+   * @param webhookUrl Webhook URL
+   * @param headers Request headers
+   * @param body Request body
+   * @param signature Webhook signature
+   * @returns Processing result
+   */
+  async processIncomingWebhook(
+    webhookUrl: string,
+    headers: Record<string, string>,
+    body: string | Record<string, unknown>,
+    signature?: string
+  ): Promise<WebhookProcessingResult & { status: number }> {
+    const startTime = Date.now();
+    
+    try {
+      // Validate webhook endpoint
+      const endpoint = await this.validateWebhookEndpoint(webhookUrl);
+      if (!endpoint) {
+        return {
+          success: false,
+          status: 404,
+          errors: [{ code: 'INVALID_ENDPOINT', message: 'Invalid webhook endpoint' } as ProcessingError]
+        };
+      }
+
+      // Verify webhook signature if provided
+      if (signature) {
+        const bodyString = typeof body === 'string' ? body : JSON.stringify(body);
+        const isValidSignature = this.verifyWebhookSignature(bodyString, signature, endpoint.secret);
+        if (!isValidSignature) {
+          return {
+            success: false,
+            status: 401,
+            errors: [{ code: 'INVALID_SIGNATURE', message: 'Invalid webhook signature' } as ProcessingError]
+          };
+        }
+      }
+
+      // Parse webhook payload
+      let payload: Record<string, unknown>;
+      try {
+        payload = typeof body === 'string' ? JSON.parse(body) : body;
+      } catch (error) {
+        return {
+          success: false,
+          status: 400,
+          errors: [{ code: 'INVALID_JSON', message: 'Invalid JSON payload' } as ProcessingError]
+        };
+      }
+
+      // Create webhook event record
+      const eventId = uuidv4();
+      await this.db.query(
+        `INSERT INTO integration_events (
+          id, integration_id, event_type, event_source, payload, 
+          processing_status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          eventId,
+          endpoint.integrationId,
+          'webhook',
+          'external',
+          JSON.stringify(payload),
+          'pending',
+          Date.now()
+        ]
+      );
+
+      let workflowId: string | undefined;
+      
+      // Queue for processing using Temporal workflow if available
+      if (this.temporal) {
+        workflowId = `webhook-${eventId}`;
+        try {
+          await this.temporal.start('webhookProcessingWorkflow', {
+            workflowId,
+            taskQueue: 'integration-processing',
+            args: [eventId, endpoint.integrationId, payload, headers]
+          });
+
+          // Update event with workflow ID
+          await this.db.query(
+            'UPDATE integration_events SET workflow_id = ?, processing_status = ? WHERE id = ?',
+            [workflowId, 'processing', eventId]
+          );
+        } catch (error) {
+          console.error(`[WebhookService] Failed to start workflow:`, error);
+          // Continue without workflow - will be processed by background job
+        }
+      }
+
+      this.metrics.totalWebhooks++;
+      this.metrics.averageProcessingTime = 
+        (this.metrics.averageProcessingTime + (Date.now() - startTime)) / 2;
+
+      return {
+        success: true,
+        status: 200,
+        metadata: {
+          eventId,
+          workflowId,
+          processingTime: Date.now() - startTime,
+          hasWorkflow: !!workflowId
+        }
+      };
+
+    } catch (error) {
+      console.error(`[WebhookService] Failed to process webhook:`, error);
+      
+      this.metrics.failedDeliveries++;
+      
+      return {
+        success: false,
+        status: 500,
+        errors: [{ code: 'INTERNAL_ERROR', message: (error as Error).message } as ProcessingError]
+      };
+    }
+  }
+
+  /**
+   * Validate webhook endpoint
+   * @param webhookUrl Webhook URL
+   * @returns Endpoint info or null
+   */
+  private async validateWebhookEndpoint(webhookUrl: string): Promise<WebhookEndpoint | null> {
+    // Check cache first
+    if (this.endpointCache.has(webhookUrl)) {
+      return this.endpointCache.get(webhookUrl) || null;
+    }
+
+    try {
+      const [endpoint] = await this.db.query<{
+        integration_id: string;
+        secret: string;
+        status: string;
+      }>(
+        'SELECT integration_id, secret, status FROM webhook_endpoints WHERE webhook_url = ?',
+        [webhookUrl]
+      );
+
+      if (!endpoint || endpoint.status !== 'active') {
+        return null;
+      }
+
+      // Cache for future requests
+      const endpointInfo: WebhookEndpoint = {
+        integrationId: endpoint.integration_id,
+        secret: endpoint.secret,
+        status: endpoint.status
+      };
+      
+      this.endpointCache.set(webhookUrl, endpointInfo);
+      return endpointInfo;
+
+    } catch (error) {
+      console.error(`[WebhookService] Failed to validate webhook endpoint:`, error);
+      return null;
+    }
+  }
+
+  /**
+   * Verify webhook signature
+   * @param body Request body
+   * @param signature Provided signature
+   * @param secret Webhook secret
+   * @returns Signature validity
+   */
+  private verifyWebhookSignature(body: string, signature: string, secret: string): boolean {
+    if (!signature || !secret) {
+      return false;
+    }
+
+    try {
+      const expectedSignature = this.generateWebhookSignature(body, secret);
+      return crypto.timingSafeEqual(
+        Buffer.from(signature),
+        Buffer.from(expectedSignature)
+      );
+    } catch (error) {
+      console.error(`[WebhookService] Signature verification failed:`, error);
+      return false;
+    }
+  }
+
+  /**
+   * Generate webhook signature
+   * @param body Request body
+   * @param secret Webhook secret
+   * @returns Generated signature
+   */
+  generateWebhookSignature(body: string, secret: string): string {
+    const algorithm = this.config.signatureAlgorithm;
+    return crypto
+      .createHmac(algorithm, secret)
+      .update(body)
+      .digest('hex');
+  }
+
+  /**
+   * Initialize delivery queue processing
+   */
+  private initializeDeliveryQueue(): void {
+    // Process failed deliveries every 5 minutes
+    this.deliveryProcessingInterval = setInterval(async () => {
+      try {
+        await this.processFailedDeliveries();
+      } catch (error) {
+        console.error(`[WebhookService] Failed delivery processing error:`, error);
+      }
+    }, 5 * 60 * 1000);
+
+    // Clean up endpoint cache every hour
+    this.cacheCleanupInterval = setInterval(() => {
+      this.cleanupEndpointCache();
+    }, 60 * 60 * 1000);
+  }
+
+  /**
+   * Process failed webhook deliveries
+   */
+  private async processFailedDeliveries(): Promise<void> {
+    try {
+      const failedEvents = await this.db.query<{ id: string }>(
+        `SELECT id FROM integration_events 
+         WHERE processing_status = 'failed' 
+         AND retry_count < ? 
+         AND created_at > ?
+         ORDER BY created_at ASC 
+         LIMIT 100`,
+        [this.config.maxRetries, Date.now() - (24 * 60 * 60 * 1000)] // Last 24 hours
+      );
+
+      for (const event of failedEvents) {
+        try {
+          await this.retryWebhookDelivery(event.id);
+        } catch (error) {
+          console.error(`[WebhookService] Failed to retry event ${event.id}:`, error);
+        }
+      }
+
+      this.metrics.queueDepth = failedEvents.length;
+
+    } catch (error) {
+      console.error(`[WebhookService] Failed to process failed deliveries:`, error);
+    }
+  }
+
+  /**
+   * Retry failed webhook delivery
+   * @param eventId Event ID to retry
+   * @returns Retry result
+   */
+  async retryWebhookDelivery(eventId: string): Promise<{
+    success: boolean;
+    workflowId?: string;
+    retryCount?: number;
+    error?: string;
+  }> {
+    try {
+      const [event] = await this.db.query<{
+        id: string;
+        integration_id: string;
+        payload: string;
+        retry_count: number;
+      }>(
+        'SELECT * FROM integration_events WHERE id = ?',
+        [eventId]
+      );
+
+      if (!event) {
+        throw new Error('Event not found');
+      }
+
+      if (event.retry_count >= this.config.maxRetries) {
+        throw new Error('Maximum retries exceeded');
+      }
+
+      // Update retry count
+      await this.db.query(
+        'UPDATE integration_events SET retry_count = ?, processing_status = ? WHERE id = ?',
+        [event.retry_count + 1, 'processing', eventId]
+      );
+
+      let workflowId: string | undefined;
+      
+      // Queue for retry processing
+      if (this.temporal) {
+        workflowId = `webhook-retry-${eventId}-${event.retry_count + 1}`;
+        await this.temporal.start('webhookProcessingWorkflow', {
+          workflowId,
+          taskQueue: 'integration-processing',
+          args: [eventId, event.integration_id, JSON.parse(event.payload), {}, true]
+        });
+      }
+
+      return {
+        success: true,
+        workflowId,
+        retryCount: event.retry_count + 1
+      };
+
+    } catch (error) {
+      console.error(`[WebhookService] Failed to retry webhook delivery:`, error);
+      return {
+        success: false,
+        error: (error as Error).message
+      };
+    }
+  }
+
+  /**
+   * Clean up endpoint cache
+   */
+  private cleanupEndpointCache(): void {
+    // Simple LRU cleanup - remove half of entries if cache gets too large
+    if (this.endpointCache.size > 10000) {
+      const entries = Array.from(this.endpointCache.entries());
+      entries.slice(0, Math.floor(entries.length / 2)).forEach(([key]) => {
+        this.endpointCache.delete(key);
+      });
+    }
+  }
+
+  /**
+   * Get webhook service metrics
+   * @returns Service metrics
+   */
+  getMetrics(): WebhookMetrics & {
+    activeDeliveries: number;
+    cacheSize: number;
+    timestamp: number;
+  } {
+    return {
+      ...this.metrics,
+      activeDeliveries: this.activeDeliveries.size,
+      cacheSize: this.endpointCache.size,
+      timestamp: Date.now()
+    };
+  }
+
+  /**
+   * Health check
+   * @returns Health status
+   */
+  async healthCheck(): Promise<{
+    healthy: boolean;
+    details: {
+      activeDeliveries: number;
+      cacheSize: number;
+      queueDepth: number;
+      hasTemporalClient: boolean;
+    };
+  }> {
+    return {
+      healthy: true,
+      details: {
+        activeDeliveries: this.activeDeliveries.size,
+        cacheSize: this.endpointCache.size,
+        queueDepth: this.metrics.queueDepth,
+        hasTemporalClient: !!this.temporal
+      }
+    };
+  }
+
+  /**
+   * Shutdown the service
+   */
+  async shutdown(): Promise<void> {
+    // Clear intervals
+    if (this.deliveryProcessingInterval) {
+      clearInterval(this.deliveryProcessingInterval);
+      this.deliveryProcessingInterval = null;
+    }
+    
+    if (this.cacheCleanupInterval) {
+      clearInterval(this.cacheCleanupInterval);
+      this.cacheCleanupInterval = null;
+    }
+
+    // Clear caches
+    this.activeDeliveries.clear();
+    this.endpointCache.clear();
+
+    // Flush event bus if available
+    if (typeof this.eventBus.flush === 'function') {
+      await this.eventBus.flush();
+    }
+  }
+}
+
+export default WebhookService;

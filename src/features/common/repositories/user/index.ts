@@ -16,7 +16,7 @@ import type { UserOperationResult, UserInput } from './sqlite.repository';
  * Auth service interface for dependency injection
  */
 interface AuthService {
-  getCurrentUserId(): string | null;
+  getCurrentUserId(): string;
 }
 
 /**
@@ -25,9 +25,9 @@ interface AuthService {
 interface LegacyUserRepository {
   findOrCreate(user: UserInput): User;
   getById(uid: string): User | null;
-  update(data: { uid: string; displayName: string }): UserOperationResult;
+  update(id: string, data: UserUpdate): Promise<User | null>;
   setMigrationComplete(uid: string): UserOperationResult;
-  deleteById(uid: string): UserOperationResult;
+  deleteById(uid: string): Promise<UserOperationResult>;
 }
 
 /**
@@ -37,8 +37,8 @@ interface UserRepositoryAdapter extends RepositoryFactory {
   // Repository operations
   findOrCreate(user: UserInput): User;
   getById(): User | null;
-  update(updateData: Omit<{ uid: string; displayName: string }, 'uid'>): UserOperationResult;
-  deleteById(): UserOperationResult;
+  update(updateData: Omit<{ uid: string; displayName: string }, 'uid'>): Promise<UserOperationResult>;
+  deleteById(): Promise<UserOperationResult>;
 }
 
 /**
@@ -51,11 +51,22 @@ class UserRepositoryFactory implements UserRepositoryAdapter {
   private authService: AuthService | null = null;
 
   /**
+   * Set auth service (used by auth service initialization)
+   */
+  setAuthService(authService: AuthService): void {
+    this.authService = authService;
+  }
+
+  /**
    * Get auth service instance
    */
   private getAuthService(): AuthService {
     if (!this.authService) {
-      this.authService = require('../../services/authService').default;
+      const authServiceModule = require('../../services/authService');
+      this.authService = authServiceModule.default;
+    }
+    if (!this.authService) {
+      throw new Error('AuthService is not available');
     }
     return this.authService;
   }
@@ -70,7 +81,7 @@ class UserRepositoryFactory implements UserRepositoryAdapter {
   /**
    * Get the current user ID
    */
-  getCurrentUserId(): string | null {
+  getCurrentUserId(): string {
     return this.getAuthService().getCurrentUserId();
   }
 
@@ -85,7 +96,7 @@ class UserRepositoryFactory implements UserRepositoryAdapter {
    * Get the appropriate repository based on configuration
    */
   private getBaseRepository(): LegacyUserRepository {
-    return sqliteRepository;
+    return sqliteRepository as LegacyUserRepository;
   }
 
   /**
@@ -122,15 +133,16 @@ class UserRepositoryFactory implements UserRepositoryAdapter {
   /**
    * Update current user
    */
-  update(updateData: Omit<{ uid: string; displayName: string }, 'uid'>): UserOperationResult {
+  async update(updateData: Omit<{ uid: string; displayName: string }, 'uid'>): Promise<UserOperationResult> {
     const uid = this.ensureAuthenticated();
-    return this.getBaseRepository().update({ uid, ...updateData });
+    const result = await this.getBaseRepository().update(uid, updateData as UserUpdate);
+    return { changes: result ? 1 : 0 };
   }
 
   /**
    * Delete current user
    */
-  deleteById(): UserOperationResult {
+  async deleteById(): Promise<UserOperationResult> {
     const uid = this.ensureAuthenticated();
     return this.getBaseRepository().deleteById(uid);
   }

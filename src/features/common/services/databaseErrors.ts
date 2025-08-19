@@ -790,39 +790,6 @@ export class DatabaseErrorHandler {
   }
 }
 
-/**
- * Export all error types and utilities
- */
-export {
-  // Base classes
-  DatabaseError,
-  
-  // SQLite errors
-  SQLiteError,
-  SQLiteConnectionError,
-  SQLiteConstraintError,
-  SQLiteSchemaError,
-  SQLiteTransactionError,
-  
-  // Supabase errors
-  SupabaseError,
-  SupabaseConnectionError,
-  SupabaseAuthError,
-  SupabaseQueryError,
-  SupabaseRealtimeError,
-  
-  // Migration errors
-  MigrationError,
-  SchemaMigrationError,
-  DataMigrationError,
-  MigrationValidationError,
-  
-  // Encryption errors
-  DatabaseEncryptionError,
-  
-  // Utilities
-  DatabaseErrorFactory,
-  DatabaseErrorHandler
-};
+// All error types and utilities are already exported individually above
 
 export default DatabaseErrorHandler;

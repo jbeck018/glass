@@ -8,7 +8,7 @@ import type {
   User,
   Team,
   Session,
-  TeamMember,
+  // Removed unused import: TeamMember
   TeamAnalytics,
   PaginatedResponse,
   APIResponse,

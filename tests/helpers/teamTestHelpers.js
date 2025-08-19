@@ -44,7 +44,7 @@ const mockDatabaseResponses = {
   }),
   
   // Mock team stats
-  teamStats: (teamId) => ({
+  teamStats: (_teamId) => ({
     rows: [{
       member_count: 5,
       session_count: 42,

@@ -1,28 +1,13 @@
 /**
- * @mindstream/database - Type-safe database layer for MindStream Glass
+ * @mindstream/database - Database layer for MindStream Glass
  * 
- * Provides Kysely-based type-safe database operations with support for
- * SQLite and Supabase backends.
+ * Provides direct Supabase and SQLite database operations.
+ * Uses Supabase's native client for type-safe queries and real-time subscriptions.
  */
-
-// Export Kysely types and utilities
-export * from './kysely/types';
 
 // Export database implementations
 export * from './sqlite';
 export * from './supabase';
-
-// Re-export Kysely for convenience
-export {
-  Kysely,
-  sql,
-  type CompiledQuery,
-  type SelectQueryBuilder,
-  type InsertQueryBuilder,
-  type UpdateQueryBuilder,
-  type DeleteQueryBuilder,
-  type Transaction,
-} from 'kysely';
 
 // Re-export types for convenience
 export type {
@@ -35,10 +20,40 @@ export type {
 } from '@mindstream/types';
 
 // =============================================================================
-// Database Factory
+// Database Types (Simplified without Kysely)
 // =============================================================================
 
-import type { DatabaseConfig, DatabaseConnection } from './kysely/types';
+export interface DatabaseConfig {
+  type: 'sqlite' | 'supabase';
+  sqlite?: {
+    path: string;
+    options?: any;
+  };
+  supabase?: {
+    url: string;
+    anonKey: string;
+    options?: any;
+  };
+}
+
+export interface DatabaseConnection {
+  type: 'sqlite' | 'supabase';
+  client: any;
+  
+  // Basic operations that both SQLite and Supabase support
+  query(sql: string, params?: any[]): Promise<any>;
+  close(): Promise<void>;
+  isHealthy(): Promise<boolean>;
+  getStats(): Promise<{
+    totalConnections: number;
+    activeConnections: number;
+    idleConnections: number;
+  }>;
+}
+
+// =============================================================================
+// Database Factory
+// =============================================================================
 import { createSQLiteConnection } from './sqlite';
 import { createSupabaseConnection } from './supabase';
 
@@ -209,7 +224,7 @@ import type { DB, SelectQuery } from './kysely/types';
  * Create a raw SQL query
  */
 export function raw<T = unknown>(template: TemplateStringsArray, ...values: unknown[]) {
-  return sql<T>`${template.join('?')}`.compile();
+  return sql<T>`${template.join('?')}`;
 }
 
 /**
@@ -244,7 +259,12 @@ export function search<T extends keyof import('./kysely/types').KyselyDatabase>(
     let whereClause = query.where(columns[0] as any, 'like', searchTerm);
     
     for (let i = 1; i < columns.length; i++) {
-      whereClause = whereClause.orWhere(columns[i] as any, 'like', searchTerm);
+      whereClause = whereClause.where((eb) => 
+        eb.or([
+          eb(columns[0] as any, 'like', searchTerm),
+          eb(columns[i] as any, 'like', searchTerm)
+        ])
+      );
     }
     
     return whereClause;

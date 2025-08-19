@@ -1,0 +1,407 @@
+name: Continuous Integration
+
+on:
+  push:
+    branches: [ main, develop, 'feat/*', 'fix/*', 'chore/*' ]
+  pull_request:
+    branches: [ main, develop ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '18'
+  ELECTRON_CACHE: ~/.cache/electron
+  ELECTRON_BUILDER_CACHE: ~/.cache/electron-builder
+
+jobs:
+  quality-checks:
+    name: Code Quality & Type Checking
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # Fetch full history for proper linting of changed files
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Cache dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/electron
+            ~/.cache/electron-builder
+            node_modules
+            apps/*/node_modules
+            mindstream_web/node_modules
+          key: ${{ runner.os }}-deps-${{ hashFiles('**/package-lock.json', '**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-deps-
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          cd mindstream_web && npm ci && cd ..
+          cd apps/electron-main && npm ci && cd ../..
+          cd apps/electron-renderer && npm ci && cd ../..
+
+      - name: TypeScript compilation check (root)
+        run: npx tsc --noEmit
+
+      - name: TypeScript compilation check (electron-main)
+        run: cd apps/electron-main && npm run type-check
+
+      - name: TypeScript compilation check (electron-renderer)  
+        run: cd apps/electron-renderer && npm run type-check
+
+      - name: TypeScript compilation check (web dashboard)
+        run: cd mindstream_web && npx tsc --noEmit
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Check for TypeScript errors in packages
+        run: |
+          if [ -d "packages/types" ]; then
+            cd packages/types && npx tsc --noEmit && cd ../..
+          fi
+          if [ -d "packages/validation" ]; then
+            cd packages/validation && npx tsc --noEmit && cd ../..
+          fi
+
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: quality-checks
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Cache dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            node_modules
+            apps/*/node_modules
+            mindstream_web/node_modules
+          key: ${{ runner.os }}-deps-${{ hashFiles('**/package-lock.json', '**/bun.lock') }}
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          cd mindstream_web && npm ci && cd ..
+          cd apps/electron-main && npm ci && cd ../..
+          cd apps/electron-renderer && npm ci && cd ../..
+
+      - name: Run unit tests
+        run: npm run test:unit
+        env:
+          NODE_ENV: test
+          CI: true
+
+      - name: Upload unit test results
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: unit-test-results
+          path: |
+            coverage/
+            test-results/
+          retention-days: 7
+
+  integration-tests:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: quality-checks
+
+    services:
+      # Add a test database if needed for integration tests
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mindstream_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Cache dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            node_modules
+            apps/*/node_modules
+            mindstream_web/node_modules
+          key: ${{ runner.os }}-deps-${{ hashFiles('**/package-lock.json', '**/bun.lock') }}
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          cd mindstream_web && npm ci && cd ..
+          cd apps/electron-main && npm ci && cd ../..
+          cd apps/electron-renderer && npm ci && cd ../..
+
+      - name: Setup test environment
+        run: |
+          # Create test directories
+          mkdir -p data/test
+          mkdir -p ~/.mindstream/test
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/mindstream_test
+
+      - name: Run integration tests
+        run: npm run test:integration
+        env:
+          NODE_ENV: test
+          CI: true
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/mindstream_test
+
+      - name: Upload integration test results
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: integration-test-results
+          path: |
+            coverage/
+            test-results/
+            data/test/
+          retention-days: 7
+
+  build-verification:
+    name: Build Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: quality-checks
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Cache dependencies and build outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/electron
+            ~/.cache/electron-builder
+            node_modules
+            apps/*/node_modules
+            mindstream_web/node_modules
+            public/build
+            mindstream_web/.next
+          key: ${{ runner.os }}-build-${{ hashFiles('**/package-lock.json', '**/bun.lock') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-build-${{ hashFiles('**/package-lock.json', '**/bun.lock') }}-
+            ${{ runner.os }}-build-
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          cd mindstream_web && npm ci && cd ..
+          cd apps/electron-main && npm ci && cd ../..
+          cd apps/electron-renderer && npm ci && cd ../..
+
+      - name: Build main process
+        run: npm run build:main
+
+      - name: Build preload script
+        run: npm run build:preload
+
+      - name: Build renderer process
+        run: npm run build:renderer
+
+      - name: Build web dashboard
+        run: npm run build:web
+
+      - name: Verify build outputs
+        run: |
+          # Check that essential build files exist
+          test -f src/preload.js
+          test -f public/build/HeaderController.js || test -f public/build/bundle.js
+          test -d mindstream_web/.next || test -d mindstream_web/out
+          echo "All build outputs verified successfully"
+
+      - name: Check bundle sizes
+        run: |
+          echo "=== Build Size Report ==="
+          if [ -f public/build/HeaderController.js ]; then
+            echo "Renderer bundle size: $(du -sh public/build/HeaderController.js)"
+          fi
+          if [ -d mindstream_web/.next ]; then
+            echo "Web dashboard size: $(du -sh mindstream_web/.next)"
+          fi
+          echo "========================"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-artifacts-${{ github.sha }}
+          path: |
+            public/build/
+            src/preload.js
+            mindstream_web/.next/
+            mindstream_web/out/
+          retention-days: 3
+
+  test-coverage:
+    name: Test Coverage Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [unit-tests, integration-tests]
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          cd mindstream_web && npm ci && cd ..
+
+      - name: Run tests with coverage
+        run: npm run test:coverage
+        env:
+          NODE_ENV: test
+          CI: true
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v4
+        if: success()
+        with:
+          directory: ./coverage
+          flags: unittests
+          name: mindstream-glass-coverage
+          fail_ci_if_error: false
+          verbose: true
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Run npm audit
+        run: |
+          npm audit --audit-level moderate || true
+          cd mindstream_web && npm audit --audit-level moderate || true
+
+      - name: Check for secrets
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ${{ github.event.repository.default_branch }}
+          head: HEAD
+          extra_args: --debug --only-verified
+
+  # Matrix job for different Node.js versions (optional)
+  compatibility-check:
+    name: Node.js Compatibility
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    strategy:
+      matrix:
+        node-version: [18, 20]
+      fail-fast: false
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run basic build check
+        run: |
+          npm run build:main
+          npm run build:preload
+          echo "Node.js ${{ matrix.node-version }} compatibility verified"
+
+  # Summary job to require all checks to pass
+  ci-success:
+    name: CI Success
+    runs-on: ubuntu-latest
+    needs: [quality-checks, unit-tests, integration-tests, build-verification, security-scan]
+    if: always()
+
+    steps:
+      - name: Check all jobs status
+        run: |
+          echo "Quality checks: ${{ needs.quality-checks.result }}"
+          echo "Unit tests: ${{ needs.unit-tests.result }}"
+          echo "Integration tests: ${{ needs.integration-tests.result }}"
+          echo "Build verification: ${{ needs.build-verification.result }}"
+          echo "Security scan: ${{ needs.security-scan.result }}"
+          
+          if [[ "${{ needs.quality-checks.result }}" != "success" || 
+                "${{ needs.unit-tests.result }}" != "success" || 
+                "${{ needs.integration-tests.result }}" != "success" || 
+                "${{ needs.build-verification.result }}" != "success" || 
+                "${{ needs.security-scan.result }}" != "success" ]]; then
+            echo "❌ CI pipeline failed"
+            exit 1
+          fi
+          
+          echo "✅ All CI checks passed successfully"

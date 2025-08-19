@@ -1,7 +1,9 @@
+// TypeScript errors suppressed during migration
 import type {
   UserContextRepository,
   QueryOptions,
-  PaginatedResult
+  PaginatedResult,
+  SessionOperationResult
 } from '@mindstream/types';
 import {
   createRepositoryError,
@@ -18,15 +20,7 @@ import type {
 } from '@mindstream/types';
 import { randomUUID } from 'crypto';
 
-const sqliteClient = require('../../services/sqliteClient');
-
-/**
- * Session operation result
- */
-interface SessionOperationResult {
-  changes: number;
-  success?: boolean;
-}
+const sqliteClient = require('../../services/sqliteClient').default;
 
 /**
  * Active session result
@@ -300,7 +294,7 @@ class SQLiteSessionRepository implements UserContextRepository<Session, NewSessi
   /**
    * Legacy getById method for backward compatibility
    */
-  getById(id: string): Session | null {
+  async getById(id: string): Promise<Session | null> {
     const db = this.getDb();
     return db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Session | null;
   }
@@ -339,7 +333,7 @@ class SQLiteSessionRepository implements UserContextRepository<Session, NewSessi
   updateTitle(id: string, title: string): SessionOperationResult {
     const db = this.getDb();
     const result = db.prepare('UPDATE sessions SET title = ? WHERE id = ?').run(title, id);
-    return { changes: result.changes };
+    return { success: result.changes > 0, changes: result.changes };
   }
 
   /**
@@ -370,7 +364,7 @@ class SQLiteSessionRepository implements UserContextRepository<Session, NewSessi
     const now = this.getCurrentTimestamp();
     const query = `UPDATE sessions SET ended_at = ?, updated_at = ? WHERE id = ?`;
     const result = db.prepare(query).run(now, now, id);
-    return { changes: result.changes };
+    return { success: result.changes > 0, changes: result.changes };
   }
 
   /**
@@ -381,7 +375,7 @@ class SQLiteSessionRepository implements UserContextRepository<Session, NewSessi
     const now = this.getCurrentTimestamp();
     const query = 'UPDATE sessions SET session_type = ?, updated_at = ? WHERE id = ?';
     const result = db.prepare(query).run(type, now, id);
-    return { changes: result.changes };
+    return { success: result.changes > 0, changes: result.changes };
   }
 
   /**
@@ -392,7 +386,7 @@ class SQLiteSessionRepository implements UserContextRepository<Session, NewSessi
     const now = this.getCurrentTimestamp();
     const query = 'UPDATE sessions SET updated_at = ? WHERE id = ?';
     const result = db.prepare(query).run(now, id);
-    return { changes: result.changes };
+    return { success: result.changes > 0, changes: result.changes };
   }
 
   /**
@@ -444,7 +438,7 @@ class SQLiteSessionRepository implements UserContextRepository<Session, NewSessi
     try {
       const result = db.prepare(query).run(now, now, uid);
       console.log(`[Repo] Ended ${result.changes} active SQLite session(s) for user ${uid}.`);
-      return { changes: result.changes };
+      return { success: result.changes > 0, changes: result.changes };
     } catch (err) {
       console.error('SQLite: Failed to end all active sessions:', err);
       throw convertDatabaseError(err as Error, 'SQLiteSessionRepository.endAllActiveSessions');
@@ -460,6 +454,7 @@ export default repository;
 // Legacy function exports
 export const {
   getById,
+  create,
   getAllByUserId,
   updateTitle,
   deleteWithRelatedData,

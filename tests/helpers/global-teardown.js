@@ -3,7 +3,7 @@
  * Handles cleanup and final reporting
  */
 
-async function globalTeardown(config) {
+async function globalTeardown(_config) {
   console.log('\n🏁 Team Management E2E Test Suite Complete');
   console.log('='.repeat(60));
   

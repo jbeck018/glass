@@ -1,55 +1,77 @@
 # MindStream Glass Test Suite
 
-This directory contains comprehensive tests for the MindStream Glass team management system.
+This directory contains comprehensive tests for the MindStream Glass database layer, including **real-world integration tests** that validate actual functionality without mocks.
 
 ## Test Structure
 
 ```
 tests/
-├── setup.js                          # Global test setup and configuration
-├── helpers/
-│   └── teamTestHelpers.js            # Reusable test utilities and helpers
+├── setup.ts                                    # Global test setup and configuration
+├── fixtures/
+│   └── database-setup.ts                      # Real database test fixtures and utilities
+├── scripts/
+│   └── run-real-world-tests.js               # Test runner for real-world integration tests
+├── integration/                               # REAL-WORLD INTEGRATION TESTS (NO MOCKS)
+│   ├── database-real-world.test.ts           # SQLite operations with real data
+│   ├── supabase-real-world.test.ts           # Supabase integration with real connections
+│   ├── auth-real-world.test.ts               # Authentication flows with real services
+│   ├── repository-real-world.test.ts         # Repository pattern with real databases
+│   ├── migration-real-world.test.ts          # Database migrations with real data
+│   ├── team-collaboration-real-world.test.ts # Team features with real collaboration
+│   ├── auth.test.ts                          # Legacy auth tests (partially mocked)
+│   ├── database.test.ts                      # Legacy database tests (partially mocked)
+│   ├── ipc.test.ts                           # IPC communication tests
+│   └── team.test.ts                          # Legacy team tests
 ├── __tests__/
 │   ├── integration/
-│   │   └── teamWorkflows.test.js     # End-to-end workflow tests
+│   │   └── teamWorkflows.test.ts             # End-to-end workflow tests
 │   └── performance/
-│       └── teamPerformance.test.js   # Performance and benchmark tests
-└── src/
-    ├── features/team/__tests__/
-    │   └── unit/
-    │       ├── teamService.test.js    # TeamService business logic tests
-    │       └── teamRepository.test.js # TeamRepository data access tests
-    └── bridge/__tests__/
-        └── unit/
-            └── teamBridge.test.js     # IPC bridge communication tests
+│       └── teamPerformance.test.ts           # Performance and benchmark tests
+├── e2e/                                      # End-to-end tests
+├── helpers/
+│   └── teamTestHelpers.js                    # Reusable test utilities and helpers
+└── mocks/                                    # Mock implementations (for legacy tests)
+    ├── database.js
+    ├── supabase.js
+    └── electron.js
 ```
 
-## Running Tests
+## 🚀 Running Tests
 
-### All Tests
+### Real-World Integration Tests (Recommended)
+
+**These tests validate actual functionality with real databases and services - NO MOCKS!**
+
 ```bash
+# Run all real-world integration tests
+node tests/scripts/run-real-world-tests.js
+
+# Run specific test categories
+node tests/scripts/run-real-world-tests.js --database     # SQLite operations
+node tests/scripts/run-real-world-tests.js --supabase    # Supabase integration  
+node tests/scripts/run-real-world-tests.js --auth        # Authentication flows
+node tests/scripts/run-real-world-tests.js --repository  # Repository pattern
+node tests/scripts/run-real-world-tests.js --migration   # Database migrations
+node tests/scripts/run-real-world-tests.js --team        # Team collaboration
+
+# Advanced options
+node tests/scripts/run-real-world-tests.js --verbose --report
+node tests/scripts/run-real-world-tests.js --continue-on-error
+```
+
+### Legacy Test Suite
+
+```bash
+# All legacy tests
 npm test
-```
 
-### Test Categories
-```bash
-# Unit tests only
-npm run test:unit
-
-# Integration tests only  
-npm run test:integration
-
-# Performance tests only
-npm run test:performance
-
-# Team management tests only
-npm run test:team
-
-# End-to-end tests only
-npm run test:e2e
-
-# Security tests only
-npm run test:security
+# Test Categories
+npm run test:unit          # Unit tests only
+npm run test:integration   # Legacy integration tests  
+npm run test:performance   # Performance tests only
+npm run test:team          # Team management tests only
+npm run test:e2e           # End-to-end tests only
+npm run test:security      # Security tests only
 ```
 
 ### Development
@@ -64,9 +86,89 @@ npm run test:coverage
 npm run test:ci
 ```
 
-## Test Coverage
+## 🎯 Real-World Integration Tests
 
-The test suite provides comprehensive coverage for:
+### Test Philosophy: NO MOCKS, REAL FUNCTIONALITY
+
+The real-world integration tests follow a "**No Mocks, Real Functionality**" approach to ensure features genuinely work in production-like scenarios:
+
+- ✅ **Real Database Operations**: Tests use actual SQLite and Supabase connections
+- ✅ **Real Data Persistence**: Validates data is actually stored and retrieved correctly  
+- ✅ **Real Error Scenarios**: Tests network failures, corruption, and edge cases
+- ✅ **Real Performance**: Measures actual performance under realistic loads
+- ✅ **Real Integration**: Tests services working together, not in isolation
+
+### Test Categories
+
+#### 1. Database Integration (`database-real-world.test.ts`)
+- Large dataset performance (1000+ users, 5000+ sessions)
+- Concurrent operations and transaction safety
+- Database corruption detection and recovery
+- Edge cases and data variations
+- Foreign key constraint enforcement
+
+#### 2. Supabase Integration (`supabase-real-world.test.ts`)
+- Real-time subscriptions with actual WebSocket connections
+- Row Level Security (RLS) policy validation
+- File storage operations (upload/download/signed URLs)
+- Bulk operations performance testing
+- Authentication flows with real Supabase auth
+
+#### 3. Authentication (`auth-real-world.test.ts`)
+- Firebase and Supabase authentication integration
+- Multi-provider authentication switching
+- Session persistence and token refresh
+- Real encryption/decryption operations
+- Authentication error recovery scenarios
+
+#### 4. Repository Pattern (`repository-real-world.test.ts`)
+- CRUD operations with complex real-world data
+- Pagination and filtering with large datasets
+- User-context operations and data isolation
+- Transaction handling and rollback scenarios
+- Performance under realistic loads
+
+#### 5. Database Migrations (`migration-real-world.test.ts`)
+- Schema creation and evolution over time
+- Data migration between schema versions
+- Migration rollback and recovery scenarios
+- Large dataset migration performance
+- Cross-database compatibility validation
+
+#### 6. Team Collaboration (`team-collaboration-real-world.test.ts`)
+- Team creation and management operations
+- User invitation and role-based permissions
+- Real-time collaboration with WebSocket connections
+- Session sharing and team-based content management
+- Data isolation between teams
+
+### Environment Setup
+
+For **Supabase tests**:
+```bash
+export SUPABASE_URL="https://your-project.supabase.co"
+export SUPABASE_ANON_KEY="your-anon-key"
+export SUPABASE_SERVICE_ROLE_KEY="your-service-role-key"  # Optional
+```
+
+For **Firebase tests** (optional):
+```bash
+export FIREBASE_API_KEY="your-api-key"
+export FIREBASE_PROJECT_ID="your-project-id"
+export GOOGLE_APPLICATION_CREDENTIALS="/path/to/service-account.json"
+```
+
+### What These Tests Validate
+
+- **Data Persistence**: Ensures data is actually written to and read from databases
+- **Performance**: Tests with 1000+ users, 5000+ sessions under realistic loads
+- **Error Scenarios**: Network failures, database corruption, authentication failures
+- **Integration**: Services working together, cross-database synchronization
+- **Security**: Data isolation, permissions, sensitive data encryption
+
+## Legacy Test Coverage
+
+The legacy test suite provides coverage for:
 
 ### Core Components
 - **TeamService**: All business logic methods with edge cases

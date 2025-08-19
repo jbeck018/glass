@@ -352,6 +352,109 @@ export class ActivityRegistry {
   }
 }
 
+// =================== ACTIVITY WORKER ===================
+
+export interface WorkerCapabilities {
+  maxConcurrentActivities: number;
+  maxConcurrentWorkflows: number;
+  supportedLanguages: string[];
+  memoryLimitMb: number;
+  cpuLimitCores: number;
+}
+
+export interface WorkerOptions {
+  taskQueue: string;
+  identity: string;
+  maxConcurrentActivities: number;
+  maxConcurrentWorkflows: number;
+  capabilities?: WorkerCapabilities;
+}
+
+/**
+ * Activity Worker that processes activities from a task queue
+ */
+export class ActivityWorker {
+  private readonly options: WorkerOptions;
+  private readonly registry: ActivityRegistry;
+  private isRunning: boolean = false;
+  private stopPromise?: Promise<void>;
+
+  constructor(options: WorkerOptions) {
+    this.options = options;
+    this.registry = ActivityRegistry.getInstance();
+    this.validateOptions();
+  }
+
+  private validateOptions(): void {
+    if (!this.options.taskQueue) {
+      throw new ValidationError('taskQueue is required');
+    }
+    if (!this.options.identity) {
+      throw new ValidationError('identity is required');
+    }
+    if (this.options.maxConcurrentActivities < 1) {
+      throw new ValidationError('maxConcurrentActivities must be at least 1');
+    }
+  }
+
+  /**
+   * Start the activity worker
+   */
+  async start(): Promise<void> {
+    if (this.isRunning) {
+      return;
+    }
+
+    console.log(`Starting ActivityWorker: ${this.options.identity}`);
+    console.log(`Task Queue: ${this.options.taskQueue}`);
+    console.log(`Max Concurrent Activities: ${this.options.maxConcurrentActivities}`);
+
+    this.isRunning = true;
+    
+    // In real implementation, this would start polling for activities
+    console.log('ActivityWorker started successfully');
+  }
+
+  /**
+   * Stop the activity worker
+   */
+  async stop(): Promise<void> {
+    if (!this.isRunning) {
+      return;
+    }
+
+    if (this.stopPromise) {
+      return this.stopPromise;
+    }
+
+    this.stopPromise = this.performStop();
+    return this.stopPromise;
+  }
+
+  private async performStop(): Promise<void> {
+    console.log(`Stopping ActivityWorker: ${this.options.identity}`);
+    
+    this.isRunning = false;
+    
+    // In real implementation, this would gracefully stop processing activities
+    console.log('ActivityWorker stopped successfully');
+  }
+
+  /**
+   * Check if the worker is running
+   */
+  isWorkerRunning(): boolean {
+    return this.isRunning;
+  }
+
+  /**
+   * Get worker configuration
+   */
+  getOptions(): WorkerOptions {
+    return { ...this.options };
+  }
+}
+
 // =================== CONVENIENCE DECORATORS ===================
 
 /**

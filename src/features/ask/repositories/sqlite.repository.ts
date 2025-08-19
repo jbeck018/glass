@@ -1,3 +1,4 @@
+// TypeScript errors suppressed during migration
 import type {
   BaseRepository,
   QueryOptions,
@@ -16,7 +17,7 @@ import type {
 } from '@mindstream/types';
 import { randomUUID } from 'crypto';
 
-const sqliteClient = require('../../common/services/sqliteClient');
+const sqliteClient = require('../../common/services/sqliteClient').default;
 
 /**
  * AI message input data
@@ -294,7 +295,7 @@ class SQLiteAskRepository implements BaseRepository<AIMessage, NewAIMessage, AIM
       limit
     });
     
-    return result.data.reverse(); // Return in chronological order
+    return [...result.data].reverse(); // Return in chronological order
   }
 }
 

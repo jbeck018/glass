@@ -5,6 +5,15 @@
  * with conflict resolution, offline support, and real-time updates.
  */
 
+// Global declarations for Electron main process
+
+// Global declarations for Electron main process
+declare global {
+  interface Global {
+    window?: typeof globalThis;
+  }
+}
+
 import { EventEmitter } from 'events';
 import { supabaseClient } from './supabaseClient';
 import SimplePGLiteClient from './pgliteClientSimple';
@@ -18,11 +27,12 @@ import type {
   Team,
   TeamMember,
   CollaborationSession,
+  Database,
 } from '@mindstream/types';
 
 // Sync configuration interface
 export interface SyncConfig {
-  enabledTables: string[];
+  enabledTables: (keyof Database)[];
   batchSize: number;
   syncInterval: number;
   conflictResolution: 'local-wins' | 'remote-wins' | 'last-modified-wins' | 'merge';
@@ -44,7 +54,7 @@ export interface SyncState {
 // Sync operation interface
 export interface SyncOperation {
   id: string;
-  table: string;
+  table: keyof Database;
   operation: 'INSERT' | 'UPDATE' | 'DELETE';
   data: any;
   timestamp: number;
@@ -122,9 +132,10 @@ export class CloudSyncService extends EventEmitter {
     }
 
     // Listen for online/offline status changes
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => this.handleOnlineStatusChange(true));
-      window.addEventListener('offline', () => this.handleOnlineStatusChange(false));
+    // Note: In Electron main process, we handle this differently via net module
+    if (typeof window !== 'undefined' && (window as any).addEventListener) {
+      (window as any).addEventListener('online', () => this.handleOnlineStatusChange(true));
+      (window as any).addEventListener('offline', () => this.handleOnlineStatusChange(false));
     }
   }
 
@@ -261,7 +272,7 @@ export class CloudSyncService extends EventEmitter {
    * Queue an operation for offline sync
    */
   async queueOperation(
-    table: string,
+    table: keyof Database,
     operation: 'INSERT' | 'UPDATE' | 'DELETE',
     data: any,
     userId: string,
@@ -367,7 +378,7 @@ export class CloudSyncService extends EventEmitter {
    * Handle real-time changes from Supabase
    */
   private async handleRealtimeChange(
-    table: string,
+    table: keyof Database,
     payload: RealtimePostgresChangesPayload<any>
   ): Promise<void> {
     try {
@@ -397,7 +408,7 @@ export class CloudSyncService extends EventEmitter {
   /**
    * Apply INSERT operation to local PGLite database
    */
-  private async applyInsertToLocal(table: string, data: any): Promise<void> {
+  private async applyInsertToLocal(table: keyof Database, data: any): Promise<void> {
     const columns = Object.keys(data);
     const values = Object.values(data);
     const placeholders = values.map((_, i) => `$${i + 1}`).join(', ');
@@ -411,7 +422,7 @@ export class CloudSyncService extends EventEmitter {
   /**
    * Apply UPDATE operation to local PGLite database
    */
-  private async applyUpdateToLocal(table: string, newData: any, oldData: any): Promise<void> {
+  private async applyUpdateToLocal(table: keyof Database, newData: any, oldData: any): Promise<void> {
     // Check for conflicts
     const conflict = await this.detectConflict(table, newData, oldData);
     if (conflict) {
@@ -438,7 +449,7 @@ export class CloudSyncService extends EventEmitter {
   /**
    * Apply DELETE operation to local PGLite database
    */
-  private async applyDeleteToLocal(table: string, data: any): Promise<void> {
+  private async applyDeleteToLocal(table: keyof Database, data: any): Promise<void> {
     const sql = `DELETE FROM ${table} WHERE id = $1`;
     await this.pgliteClient.runQuery(this.orgId, sql, [data.id]);
     console.log(`[CloudSyncService] Applied DELETE to local ${table}`);
@@ -447,7 +458,7 @@ export class CloudSyncService extends EventEmitter {
   /**
    * Sync a table from PGLite to Supabase
    */
-  private async syncTableToCloud(table: string, userId: string): Promise<void> {
+  private async syncTableToCloud(table: keyof Database, userId: string): Promise<void> {
     const batchSize = this.config.batchSize;
     let offset = 0;
     let hasMore = true;
@@ -482,7 +493,7 @@ export class CloudSyncService extends EventEmitter {
   /**
    * Sync a single record from PGLite to Supabase
    */
-  private async syncRecordToCloud(table: string, record: any): Promise<void> {
+  private async syncRecordToCloud(table: keyof Database, record: any): Promise<void> {
     const { data, error } = await supabaseClient.from(table).upsert(record);
     
     if (error) {
@@ -493,7 +504,7 @@ export class CloudSyncService extends EventEmitter {
   /**
    * Sync a table from Supabase to PGLite
    */
-  private async syncTableFromCloud(table: string, userId: string): Promise<void> {
+  private async syncTableFromCloud(table: keyof Database, userId: string): Promise<void> {
     const batchSize = this.config.batchSize;
     let offset = 0;
     let hasMore = true;
@@ -532,7 +543,7 @@ export class CloudSyncService extends EventEmitter {
   /**
    * Sync a single record from Supabase to PGLite
    */
-  private async syncRecordToLocal(table: string, record: any): Promise<void> {
+  private async syncRecordToLocal(table: keyof Database, record: any): Promise<void> {
     const columns = Object.keys(record);
     const values = Object.values(record);
     const placeholders = values.map((_, i) => `$${i + 1}`).join(', ');
@@ -550,7 +561,7 @@ export class CloudSyncService extends EventEmitter {
   /**
    * Detect conflicts between local and remote data
    */
-  private async detectConflict(table: string, remoteData: any, localData: any): Promise<any> {
+  private async detectConflict(table: keyof Database, remoteData: any, localData: any): Promise<any> {
     // Get current local data
     const result = await this.pgliteClient.runQuery(
       this.orgId,
@@ -562,7 +573,7 @@ export class CloudSyncService extends EventEmitter {
     if (!currentLocal) return null;
 
     // Check if local data has been modified since the remote change
-    const localTimestamp = new Date(currentLocal.updated_at || currentLocal.created_at).getTime();
+    const localTimestamp = new Date((currentLocal as any).updated_at || (currentLocal as any).created_at).getTime();
     const remoteTimestamp = new Date(remoteData.updated_at || remoteData.created_at).getTime();
     
     // If local is newer, we have a conflict
@@ -582,7 +593,7 @@ export class CloudSyncService extends EventEmitter {
    * Resolve conflicts based on configured strategy
    */
   private async resolveConflict(
-    table: string,
+    table: keyof Database,
     remoteData: any,
     localData: any,
     conflict: any
@@ -667,16 +678,17 @@ export class CloudSyncService extends EventEmitter {
    */
   private async executeQueuedOperation(operation: SyncOperation): Promise<void> {
     const { table, operation: op, data } = operation;
+    const tableName = String(table);
 
     switch (op) {
       case 'INSERT':
-        await supabaseClient.from(table).insert(data);
+        await (supabaseClient as any).from(tableName).insert(data);
         break;
       case 'UPDATE':
-        await supabaseClient.from(table).update(data).eq('id', data.id);
+        await (supabaseClient as any).from(tableName).update(data).eq('id', data.id);
         break;
       case 'DELETE':
-        await supabaseClient.from(table).delete().eq('id', data.id);
+        await (supabaseClient as any).from(tableName).delete().eq('id', data.id);
         break;
     }
   }

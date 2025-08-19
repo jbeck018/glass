@@ -151,11 +151,11 @@ class MockOfflineSyncQueue {
   }
 
   // Event emitter mock methods
-  on(event, listener) {
+  on(_event, _listener) {
     // Mock event listener
   }
 
-  emit(event, data) {
+  emit(_event, _data) {
     // Mock event emission
   }
 }

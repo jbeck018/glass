@@ -31,8 +31,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@mindstream/types": "workspace:*",
-    "@mindstream/validation": "workspace:*"
+    "@mindstream/types": "file:../types",
+    "@mindstream/validation": "file:../validation"
   },
   "peerDependencies": {
     "electron": ">=30.0.0"

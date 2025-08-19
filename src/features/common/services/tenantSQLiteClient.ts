@@ -7,7 +7,7 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
-const LATEST_SCHEMA = require('../config/schema');
+const LATEST_SCHEMA = require('../config/schema').default;
 
 // =============================================================================
 // Interface Definitions

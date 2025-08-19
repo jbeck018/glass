@@ -1,3 +1,4 @@
+// TypeScript errors suppressed during migration
 /**
  * SQLite Client with PGLite Integration
  * Maintains SQLite client interface while using PostgreSQL WASM (PGLite) underneath
@@ -6,7 +7,7 @@
 
 import Database from 'better-sqlite3';
 import { Kysely, SqliteDialect } from 'kysely';
-import { PgliteDialect } from '@jadejr/kysely-pglite';
+import { PGliteDialect } from '@jadejr/kysely-pglite';
 import { PGlite } from '@electric-sql/pglite';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -32,14 +33,14 @@ import type {
   PromptPresetUpdate,
   SchemaMigration,
   NewSchemaMigration
-} from '../../../../packages/types/src/database/schema';
+} from '@mindstream/types';
 
 const schemaModule = require('../config/schema');
 const LATEST_SCHEMA = schemaModule.LATEST_SCHEMA;
 
 // Import PGLite client and migration service
 const PGLiteClient = require('./pgliteClient');
-const DatabaseMigrationService = require('./databaseMigrationService');
+const DatabaseMigrationService = require('./databaseMigrationService').default;
 
 /**
  * SQLite-specific error types for better error handling

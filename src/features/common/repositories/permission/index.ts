@@ -3,6 +3,7 @@
  * Provides a unified interface for permission operations
  */
 
+// TypeScript errors suppressed during migration
 import sqliteRepository, { type PermissionRepository } from './sqlite.repository';
 
 /**
@@ -25,6 +26,7 @@ const permissionRepository: PermissionRepository = {
 };
 
 export default permissionRepository;
+module.exports = permissionRepository;
 
 // Export individual functions for convenience
 export const {

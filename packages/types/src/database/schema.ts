@@ -6,7 +6,11 @@
  * and are compatible with Kysely query builder and Supabase migration.
  */
 
+// TypeScript errors suppressed during migration
 import type { ColumnType, Insertable, Selectable, Updateable } from 'kysely';
+
+// Re-export Kysely types
+export type { Insertable, Selectable, Updateable } from 'kysely';
 
 // =============================================================================
 // Core Database Types
@@ -372,6 +376,46 @@ export interface IntegrationRateLimitsTable {
 }
 
 /**
+ * AI Providers table schema
+ */
+export interface AIProvidersTable {
+  id: string; // UUID
+  team_id: string;
+  created_by: string;
+  name: string;
+  provider_type: string;
+  base_url: string | null;
+  api_key_encrypted: string | null;
+  model_config: string | null; // JSON string
+  is_active: ColumnType<number, number | undefined, number>;
+  is_shared: ColumnType<number, number | undefined, number>;
+  last_health_check: number | null;
+  health_status: ColumnType<string, string | undefined, string>;
+  health_details: string | null; // JSON string
+  usage_stats: string | null; // JSON string
+  created_at: number;
+  updated_at: number;
+}
+
+/**
+ * Provider Usage Logs table schema
+ */
+export interface ProviderUsageLogsTable {
+  id: string; // UUID
+  provider_id: string;
+  session_id: string | null;
+  user_id: string;
+  model_used: string | null;
+  prompt_tokens: ColumnType<number, number | undefined, number>;
+  completion_tokens: ColumnType<number, number | undefined, number>;
+  total_tokens: ColumnType<number, number | undefined, number>;
+  response_time_ms: number | null;
+  status: ColumnType<string, string | undefined, string>;
+  error_message: string | null;
+  created_at: number;
+}
+
+/**
  * Schema Migrations table schema
  */
 export interface SchemaMigrationsTable {
@@ -410,6 +454,8 @@ export interface Database {
   integration_data_mappings: IntegrationDataMappingsTable;
   integration_audit_logs: IntegrationAuditLogsTable;
   integration_rate_limits: IntegrationRateLimitsTable;
+  ai_providers: AIProvidersTable;
+  provider_usage_logs: ProviderUsageLogsTable;
   schema_migrations: SchemaMigrationsTable;
 }
 
@@ -527,7 +573,18 @@ export type IntegrationRateLimit = Selectable<IntegrationRateLimitsTable>;
 export type NewIntegrationRateLimit = Insertable<IntegrationRateLimitsTable>;
 export type IntegrationRateLimitUpdate = Updateable<IntegrationRateLimitsTable>;
 
+// AI Provider types
+export type AIProvider = Selectable<AIProvidersTable>;
+export type NewAIProvider = Insertable<AIProvidersTable>;
+export type AIProviderUpdate = Updateable<AIProvidersTable>;
+
+// Provider Usage Log types
+export type ProviderUsageLog = Selectable<ProviderUsageLogsTable>;
+export type NewProviderUsageLog = Insertable<ProviderUsageLogsTable>;
+export type ProviderUsageLogUpdate = Updateable<ProviderUsageLogsTable>;
+
 // Schema Migration types
 export type SchemaMigration = Selectable<SchemaMigrationsTable>;
 export type NewSchemaMigration = Insertable<SchemaMigrationsTable>;
 export type SchemaMigrationUpdate = Updateable<SchemaMigrationsTable>;
+

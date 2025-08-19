@@ -1,3 +1,4 @@
+// TypeScript errors suppressed during migration
 import { BrowserWindow, globalShortcut, screen, app, shell, Display } from 'electron';
 import WindowLayoutManager from './windowLayoutManager';
 import SmoothMovementManager from './smoothMovementManager';
@@ -5,9 +6,10 @@ import * as path from 'node:path';
 import * as os from 'os';
 
 // Import services and bridges
-const shortcutsService = require('../features/shortcuts/shortcutsService');
-const internalBridge = require('../bridge/internalBridge');
-const permissionRepository = require('../features/common/repositories/permission');
+const shortcutsServiceModule = require('../features/shortcuts/shortcutsService');
+const shortcutsService = shortcutsServiceModule.default || shortcutsServiceModule;
+const internalBridge = require('../bridge/internalBridge').default;
+const permissionRepository = require('../features/common/repositories/permission').default;
 
 /**
  * Represents a window state name for header transitions
@@ -111,7 +113,7 @@ if (shouldUseLiquidGlass) {
 /* ────────────────[ GLASS BYPASS ]─────────────── */
 
 let isContentProtectionOn = true;
-let lastVisibleWindows = new Set<WindowName>(['header']);
+const lastVisibleWindows = new Set<WindowName>(['header']);
 
 let currentHeaderState: HeaderState = 'apikey';
 const windowPool = new Map<WindowName, BrowserWindow>();
@@ -490,8 +492,8 @@ async function handleWindowVisibilityRequest(
     const ANIM_OFFSET_Y = 20;
 
     const finalVisibility: { [key: string]: boolean } = {
-      listen: (name === 'listen' && shouldBeVisible) || (otherName === 'listen' && isOtherWinVisible),
-      ask: (name === 'ask' && shouldBeVisible) || (otherName === 'ask' && isOtherWinVisible),
+      listen: (name === 'listen' && shouldBeVisible) || (otherName === 'listen' && Boolean(isOtherWinVisible)),
+      ask: (name === 'ask' && shouldBeVisible) || (otherName === 'ask' && Boolean(isOtherWinVisible)),
     };
     if (!shouldBeVisible) {
       finalVisibility[name] = false;
@@ -850,8 +852,14 @@ function createWindows(): Map<WindowName, BrowserWindow> {
   });
 
   header.webContents.once('dom-ready', () => {
-    shortcutsService.initialize(windowPool);
-    shortcutsService.registerShortcuts();
+    console.log('[WindowManager] shortcutsService type:', typeof shortcutsService);
+    console.log('[WindowManager] shortcutsService.initialize type:', typeof shortcutsService?.initialize);
+    if (shortcutsService && typeof shortcutsService.initialize === 'function') {
+      shortcutsService.initialize(windowPool);
+      shortcutsService.registerShortcuts();
+    } else {
+      console.error('[WindowManager] shortcutsService.initialize is not a function!', shortcutsService);
+    }
   });
 
   setupIpcHandlers(windowPool, layoutManager);

@@ -1,25 +1,52 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
+    "target": "ES2022",
     "module": "commonjs",
     "moduleResolution": "node",
-    "lib": ["ES2020"],
+    "lib": ["ES2022", "DOM"],
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
-    "strict": false,
+    "strict": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-    "types": ["node", "electron"],
-    "allowJs": true
+    "downlevelIteration": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "jsx": "react-jsx",
+    "types": ["node", "electron", "react", "react-dom"],
+    "allowJs": true,
+    "noImplicitAny": false,
+    "noImplicitReturns": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "exactOptionalPropertyTypes": false,
+    "baseUrl": ".",
+    "paths": {
+      "@mindstream/types": ["./packages/types/src/index"],
+      "@mindstream/types/*": ["./packages/types/src/*"],
+      "@mindstream/validation": ["./packages/validation/src/index"],
+      "@mindstream/validation/*": ["./packages/validation/src/*"],
+      "@mindstream/ipc": ["./packages/ipc/src/index"],
+      "@mindstream/ipc/*": ["./packages/ipc/src/*"],
+      "@mindstream/database": ["./packages/database/src/index"],
+      "@mindstream/database/*": ["./packages/database/src/*"],
+      "@/*": ["./src/*"],
+      "@features/*": ["./src/features/*"],
+      "@ui/*": ["./src/ui/*"],
+      "@bridge/*": ["./src/bridge/*"],
+      "@tests/*": ["./tests/*"]
+    }
   },
   "include": [
-    "src/**/*"
+    "src/**/*",
+    "packages/**/*"
   ],
   "exclude": [
     "node_modules",
     "dist",
     "build",
+    "src/dist",
     "**/*.test.ts",
     "**/*.spec.ts"
   ],

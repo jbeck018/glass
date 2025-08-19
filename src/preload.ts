@@ -182,8 +182,8 @@ const api = {
     openExternal: (url: string): Promise<void> => ipcRenderer.invoke('open-external', url),
 
     // User state listener (used by multiple components)
-    onUserStateChanged: (callback: EventListener): void => ipcRenderer.on('user-state-changed', callback),
-    removeOnUserStateChanged: (callback: EventListener): void => ipcRenderer.removeListener('user-state-changed', callback),
+    onUserStateChanged: (callback: EventListener): void => { ipcRenderer.on('user-state-changed', callback); },
+    removeOnUserStateChanged: (callback: EventListener): void => { ipcRenderer.removeListener('user-state-changed', callback); },
   },
 
   // UI Component specific namespaces
@@ -217,14 +217,14 @@ const api = {
     
     // Listeners
     // LocalAI integration event listeners
-    onLocalAIProgress: (callback: EventListener): void => ipcRenderer.on('localai:install-progress', callback),
-    removeOnLocalAIProgress: (callback: EventListener): void => ipcRenderer.removeListener('localai:install-progress', callback),
-    onLocalAIComplete: (callback: EventListener): void => ipcRenderer.on('localai:installation-complete', callback),
-    removeOnLocalAIComplete: (callback: EventListener): void => ipcRenderer.removeListener('localai:installation-complete', callback),
-    onLocalAIError: (callback: EventListener): void => ipcRenderer.on('localai:error-notification', callback),
-    removeOnLocalAIError: (callback: EventListener): void => ipcRenderer.removeListener('localai:error-notification', callback),
-    onLocalAIModelReady: (callback: EventListener): void => ipcRenderer.on('localai:model-ready', callback),
-    removeOnLocalAIModelReady: (callback: EventListener): void => ipcRenderer.removeListener('localai:model-ready', callback),
+    onLocalAIProgress: (callback: EventListener): void => { ipcRenderer.on('localai:install-progress', callback); },
+    removeOnLocalAIProgress: (callback: EventListener): void => { ipcRenderer.removeListener('localai:install-progress', callback); },
+    onLocalAIComplete: (callback: EventListener): void => { ipcRenderer.on('localai:installation-complete', callback); },
+    removeOnLocalAIComplete: (callback: EventListener): void => { ipcRenderer.removeListener('localai:installation-complete', callback); },
+    onLocalAIError: (callback: EventListener): void => { ipcRenderer.on('localai:error-notification', callback); },
+    removeOnLocalAIError: (callback: EventListener): void => { ipcRenderer.removeListener('localai:error-notification', callback); },
+    onLocalAIModelReady: (callback: EventListener): void => { ipcRenderer.on('localai:model-ready', callback); },
+    removeOnLocalAIModelReady: (callback: EventListener): void => { ipcRenderer.removeListener('localai:model-ready', callback); },
 
     // Remove all listeners (for cleanup)
     removeAllListeners: (): void => {
@@ -251,12 +251,12 @@ const api = {
     checkPermissionsCompleted: (): Promise<boolean> => ipcRenderer.invoke('check-permissions-completed'),
     
     // Listeners
-    onUserStateChanged: (callback: EventListener): void => ipcRenderer.on('user-state-changed', callback),
-    removeOnUserStateChanged: (callback: EventListener): void => ipcRenderer.removeListener('user-state-changed', callback),
-    onAuthFailed: (callback: EventListener): void => ipcRenderer.on('auth-failed', callback),
-    removeOnAuthFailed: (callback: EventListener): void => ipcRenderer.removeListener('auth-failed', callback),
-    onForceShowApiKeyHeader: (callback: EventListener): void => ipcRenderer.on('force-show-apikey-header', callback),
-    removeOnForceShowApiKeyHeader: (callback: EventListener): void => ipcRenderer.removeListener('force-show-apikey-header', callback),
+    onUserStateChanged: (callback: EventListener): void => { ipcRenderer.on('user-state-changed', callback); },
+    removeOnUserStateChanged: (callback: EventListener): void => { ipcRenderer.removeListener('user-state-changed', callback); },
+    onAuthFailed: (callback: EventListener): void => { ipcRenderer.on('auth-failed', callback); },
+    removeOnAuthFailed: (callback: EventListener): void => { ipcRenderer.removeListener('auth-failed', callback); },
+    onForceShowApiKeyHeader: (callback: EventListener): void => { ipcRenderer.on('force-show-apikey-header', callback); },
+    removeOnForceShowApiKeyHeader: (callback: EventListener): void => { ipcRenderer.removeListener('force-show-apikey-header', callback); },
   },
 
   // src/ui/app/MainHeader.js
@@ -276,10 +276,10 @@ const api = {
     sendToggleAllWindowsVisibility: (): Promise<any> => ipcRenderer.invoke('shortcut:toggleAllWindowsVisibility'),
     
     // Listeners
-    onListenChangeSessionResult: (callback: EventListener): void => ipcRenderer.on('listen:changeSessionResult', callback),
-    removeOnListenChangeSessionResult: (callback: EventListener): void => ipcRenderer.removeListener('listen:changeSessionResult', callback),
-    onShortcutsUpdated: (callback: EventListener): void => ipcRenderer.on('shortcuts-updated', callback),
-    removeOnShortcutsUpdated: (callback: EventListener): void => ipcRenderer.removeListener('shortcuts-updated', callback)
+    onListenChangeSessionResult: (callback: EventListener): void => { ipcRenderer.on('listen:changeSessionResult', callback); },
+    removeOnListenChangeSessionResult: (callback: EventListener): void => { ipcRenderer.removeListener('listen:changeSessionResult', callback); },
+    onShortcutsUpdated: (callback: EventListener): void => { ipcRenderer.on('shortcuts-updated', callback); },
+    removeOnShortcutsUpdated: (callback: EventListener): void => { ipcRenderer.removeListener('shortcuts-updated', callback); }
   },
 
   // src/ui/app/PermissionHeader.js
@@ -296,9 +296,9 @@ const api = {
   // src/ui/app/PickleGlassApp.js
   pickleGlassApp: {
     // Listeners
-    onClickThroughToggled: (callback: EventListener): void => ipcRenderer.on('click-through-toggled', callback),
-    removeOnClickThroughToggled: (callback: EventListener): void => ipcRenderer.removeListener('click-through-toggled', callback),
-    removeAllClickThroughListeners: (): void => ipcRenderer.removeAllListeners('click-through-toggled')
+    onClickThroughToggled: (callback: EventListener): void => { ipcRenderer.on('click-through-toggled', callback); },
+    removeOnClickThroughToggled: (callback: EventListener): void => { ipcRenderer.removeListener('click-through-toggled', callback); },
+    removeAllClickThroughListeners: (): void => { ipcRenderer.removeAllListeners('click-through-toggled'); }
   },
 
   // src/ui/ask/AskView.js
@@ -311,19 +311,19 @@ const api = {
     sendMessage: (text: string): Promise<any> => ipcRenderer.invoke('ask:sendQuestionFromAsk', text),
 
     // Listeners
-    onAskStateUpdate: (callback: EventListener): void => ipcRenderer.on('ask:stateUpdate', callback),
-    removeOnAskStateUpdate: (callback: EventListener): void => ipcRenderer.removeListener('ask:stateUpdate', callback),
+    onAskStateUpdate: (callback: EventListener): void => { ipcRenderer.on('ask:stateUpdate', callback); },
+    removeOnAskStateUpdate: (callback: EventListener): void => { ipcRenderer.removeListener('ask:stateUpdate', callback); },
 
-    onAskStreamError: (callback: EventListener): void => ipcRenderer.on('ask-response-stream-error', callback),
-    removeOnAskStreamError: (callback: EventListener): void => ipcRenderer.removeListener('ask-response-stream-error', callback),
+    onAskStreamError: (callback: EventListener): void => { ipcRenderer.on('ask-response-stream-error', callback); },
+    removeOnAskStreamError: (callback: EventListener): void => { ipcRenderer.removeListener('ask-response-stream-error', callback); },
 
-    onShowTextInput: (callback: EventListener): void => ipcRenderer.on('ask:showTextInput', callback),
-    removeOnShowTextInput: (callback: EventListener): void => ipcRenderer.removeListener('ask:showTextInput', callback),
+    onShowTextInput: (callback: EventListener): void => { ipcRenderer.on('ask:showTextInput', callback); },
+    removeOnShowTextInput: (callback: EventListener): void => { ipcRenderer.removeListener('ask:showTextInput', callback); },
     
-    onScrollResponseUp: (callback: EventListener): void => ipcRenderer.on('aks:scrollResponseUp', callback),
-    removeOnScrollResponseUp: (callback: EventListener): void => ipcRenderer.removeListener('aks:scrollResponseUp', callback),
-    onScrollResponseDown: (callback: EventListener): void => ipcRenderer.on('aks:scrollResponseDown', callback),
-    removeOnScrollResponseDown: (callback: EventListener): void => ipcRenderer.removeListener('aks:scrollResponseDown', callback)
+    onScrollResponseUp: (callback: EventListener): void => { ipcRenderer.on('aks:scrollResponseUp', callback); },
+    removeOnScrollResponseUp: (callback: EventListener): void => { ipcRenderer.removeListener('aks:scrollResponseUp', callback); },
+    onScrollResponseDown: (callback: EventListener): void => { ipcRenderer.on('aks:scrollResponseDown', callback); },
+    removeOnScrollResponseDown: (callback: EventListener): void => { ipcRenderer.removeListener('aks:scrollResponseDown', callback); }
   },
 
   // src/ui/listen/ListenView.js
@@ -332,15 +332,15 @@ const api = {
     adjustWindowHeight: (winName: string, height: number): Promise<void> => ipcRenderer.invoke('adjust-window-height', { winName, height }),
     
     // Listeners
-    onSessionStateChanged: (callback: EventListener): void => ipcRenderer.on('session-state-changed', callback),
-    removeOnSessionStateChanged: (callback: EventListener): void => ipcRenderer.removeListener('session-state-changed', callback)
+    onSessionStateChanged: (callback: EventListener): void => { ipcRenderer.on('session-state-changed', callback); },
+    removeOnSessionStateChanged: (callback: EventListener): void => { ipcRenderer.removeListener('session-state-changed', callback); }
   },
 
   // src/ui/listen/stt/SttView.js
   sttView: {
     // Listeners
-    onSttUpdate: (callback: EventListener): void => ipcRenderer.on('stt-update', callback),
-    removeOnSttUpdate: (callback: EventListener): void => ipcRenderer.removeListener('stt-update', callback)
+    onSttUpdate: (callback: EventListener): void => { ipcRenderer.on('stt-update', callback); },
+    removeOnSttUpdate: (callback: EventListener): void => { ipcRenderer.removeListener('stt-update', callback); }
   },
 
   // src/ui/listen/summary/SummaryView.js
@@ -349,9 +349,9 @@ const api = {
     sendQuestionFromSummary: (text: string): Promise<any> => ipcRenderer.invoke('ask:sendQuestionFromSummary', text),
     
     // Listeners
-    onSummaryUpdate: (callback: EventListener): void => ipcRenderer.on('summary-update', callback),
-    removeOnSummaryUpdate: (callback: EventListener): void => ipcRenderer.removeListener('summary-update', callback),
-    removeAllSummaryUpdateListeners: (): void => ipcRenderer.removeAllListeners('summary-update')
+    onSummaryUpdate: (callback: EventListener): void => { ipcRenderer.on('summary-update', callback); },
+    removeOnSummaryUpdate: (callback: EventListener): void => { ipcRenderer.removeListener('summary-update', callback); },
+    removeAllSummaryUpdateListeners: (): void => { ipcRenderer.removeAllListeners('summary-update'); }
   },
 
   // src/ui/settings/SettingsView.js
@@ -403,19 +403,19 @@ const api = {
     pullOllamaModel: (modelName: string): Promise<any> => ipcRenderer.invoke('ollama:pull-model', modelName),
     
     // Listeners
-    onUserStateChanged: (callback: EventListener): void => ipcRenderer.on('user-state-changed', callback),
-    removeOnUserStateChanged: (callback: EventListener): void => ipcRenderer.removeListener('user-state-changed', callback),
-    onSettingsUpdated: (callback: EventListener): void => ipcRenderer.on('settings-updated', callback),
-    removeOnSettingsUpdated: (callback: EventListener): void => ipcRenderer.removeListener('settings-updated', callback),
-    onPresetsUpdated: (callback: EventListener): void => ipcRenderer.on('presets-updated', callback),
-    removeOnPresetsUpdated: (callback: EventListener): void => ipcRenderer.removeListener('presets-updated', callback),
-    onShortcutsUpdated: (callback: EventListener): void => ipcRenderer.on('shortcuts-updated', callback),
-    removeOnShortcutsUpdated: (callback: EventListener): void => ipcRenderer.removeListener('shortcuts-updated', callback),
+    onUserStateChanged: (callback: EventListener): void => { ipcRenderer.on('user-state-changed', callback); },
+    removeOnUserStateChanged: (callback: EventListener): void => { ipcRenderer.removeListener('user-state-changed', callback); },
+    onSettingsUpdated: (callback: EventListener): void => { ipcRenderer.on('settings-updated', callback); },
+    removeOnSettingsUpdated: (callback: EventListener): void => { ipcRenderer.removeListener('settings-updated', callback); },
+    onPresetsUpdated: (callback: EventListener): void => { ipcRenderer.on('presets-updated', callback); },
+    removeOnPresetsUpdated: (callback: EventListener): void => { ipcRenderer.removeListener('presets-updated', callback); },
+    onShortcutsUpdated: (callback: EventListener): void => { ipcRenderer.on('shortcuts-updated', callback); },
+    removeOnShortcutsUpdated: (callback: EventListener): void => { ipcRenderer.removeListener('shortcuts-updated', callback); },
     // Integrated LocalAI events
-    onLocalAIInstallProgress: (callback: EventListener): void => ipcRenderer.on('localai:install-progress', callback),
-    removeOnLocalAIInstallProgress: (callback: EventListener): void => ipcRenderer.removeListener('localai:install-progress', callback),
-    onLocalAIInstallationComplete: (callback: EventListener): void => ipcRenderer.on('localai:installation-complete', callback),
-    removeOnLocalAIInstallationComplete: (callback: EventListener): void => ipcRenderer.removeListener('localai:installation-complete', callback)
+    onLocalAIInstallProgress: (callback: EventListener): void => { ipcRenderer.on('localai:install-progress', callback); },
+    removeOnLocalAIInstallProgress: (callback: EventListener): void => { ipcRenderer.removeListener('localai:install-progress', callback); },
+    onLocalAIInstallationComplete: (callback: EventListener): void => { ipcRenderer.on('localai:installation-complete', callback); },
+    removeOnLocalAIInstallationComplete: (callback: EventListener): void => { ipcRenderer.removeListener('localai:installation-complete', callback); }
   },
 
   // src/ui/settings/ShortCutSettingsView.js
@@ -426,15 +426,15 @@ const api = {
     closeShortcutSettingsWindow: (): Promise<any> => ipcRenderer.invoke('shortcut:closeShortcutSettingsWindow'),
     
     // Listeners
-    onLoadShortcuts: (callback: EventListener): void => ipcRenderer.on('shortcut:loadShortcuts', callback),
-    removeOnLoadShortcuts: (callback: EventListener): void => ipcRenderer.removeListener('shortcut:loadShortcuts', callback)
+    onLoadShortcuts: (callback: EventListener): void => { ipcRenderer.on('shortcut:loadShortcuts', callback); },
+    removeOnLoadShortcuts: (callback: EventListener): void => { ipcRenderer.removeListener('shortcut:loadShortcuts', callback); }
   },
 
   // src/ui/app/content.html inline scripts
   content: {
     // Listeners
-    onSettingsWindowHideAnimation: (callback: EventListener): void => ipcRenderer.on('settings-window-hide-animation', callback),
-    removeOnSettingsWindowHideAnimation: (callback: EventListener): void => ipcRenderer.removeListener('settings-window-hide-animation', callback),    
+    onSettingsWindowHideAnimation: (callback: EventListener): void => { ipcRenderer.on('settings-window-hide-animation', callback); },
+    removeOnSettingsWindowHideAnimation: (callback: EventListener): void => { ipcRenderer.removeListener('settings-window-hide-animation', callback); },    
   },
 
   // src/ui/listen/audioCore/listenCapture.js
@@ -449,15 +449,15 @@ const api = {
     isSessionActive: (): Promise<boolean> => ipcRenderer.invoke('listen:isSessionActive'),
     
     // Listeners
-    onSystemAudioData: (callback: EventListener): void => ipcRenderer.on('system-audio-data', callback),
-    removeOnSystemAudioData: (callback: EventListener): void => ipcRenderer.removeListener('system-audio-data', callback)
+    onSystemAudioData: (callback: EventListener): void => { ipcRenderer.on('system-audio-data', callback); },
+    removeOnSystemAudioData: (callback: EventListener): void => { ipcRenderer.removeListener('system-audio-data', callback); }
   },
 
   // src/ui/listen/audioCore/renderer.js
   renderer: {
     // Listeners
-    onChangeListenCaptureState: (callback: EventListener): void => ipcRenderer.on('change-listen-capture-state', callback),
-    removeOnChangeListenCaptureState: (callback: EventListener): void => ipcRenderer.removeListener('change-listen-capture-state', callback)
+    onChangeListenCaptureState: (callback: EventListener): void => { ipcRenderer.on('change-listen-capture-state', callback); },
+    removeOnChangeListenCaptureState: (callback: EventListener): void => { ipcRenderer.removeListener('change-listen-capture-state', callback); }
   },
 
   // Team Management APIs
@@ -497,26 +497,26 @@ const api = {
     getStatistics: (teamId: string): Promise<any> => ipcRenderer.invoke('team:get-statistics', teamId),
     
     // Event Listeners
-    onTeamCreated: (callback: EventListener): void => ipcRenderer.on('team:created', callback),
-    onTeamUpdated: (callback: EventListener): void => ipcRenderer.on('team:updated', callback),
-    onTeamDeleted: (callback: EventListener): void => ipcRenderer.on('team:deleted', callback),
-    onMemberInvited: (callback: EventListener): void => ipcRenderer.on('team:member-invited', callback),
-    onMemberRoleUpdated: (callback: EventListener): void => ipcRenderer.on('team:member-role-updated', callback),
-    onMemberRemoved: (callback: EventListener): void => ipcRenderer.on('team:member-removed', callback),
-    onInvitationAccepted: (callback: EventListener): void => ipcRenderer.on('team:invitation-accepted', callback),
-    onInvitationRejected: (callback: EventListener): void => ipcRenderer.on('team:invitation-rejected', callback),
-    onTeamSwitched: (callback: EventListener): void => ipcRenderer.on('team:switched', callback),
+    onTeamCreated: (callback: EventListener): void => { ipcRenderer.on('team:created', callback); },
+    onTeamUpdated: (callback: EventListener): void => { ipcRenderer.on('team:updated', callback); },
+    onTeamDeleted: (callback: EventListener): void => { ipcRenderer.on('team:deleted', callback); },
+    onMemberInvited: (callback: EventListener): void => { ipcRenderer.on('team:member-invited', callback); },
+    onMemberRoleUpdated: (callback: EventListener): void => { ipcRenderer.on('team:member-role-updated', callback); },
+    onMemberRemoved: (callback: EventListener): void => { ipcRenderer.on('team:member-removed', callback); },
+    onInvitationAccepted: (callback: EventListener): void => { ipcRenderer.on('team:invitation-accepted', callback); },
+    onInvitationRejected: (callback: EventListener): void => { ipcRenderer.on('team:invitation-rejected', callback); },
+    onTeamSwitched: (callback: EventListener): void => { ipcRenderer.on('team:switched', callback); },
     
     // Remove Listeners
-    removeOnTeamCreated: (callback: EventListener): void => ipcRenderer.removeListener('team:created', callback),
-    removeOnTeamUpdated: (callback: EventListener): void => ipcRenderer.removeListener('team:updated', callback),
-    removeOnTeamDeleted: (callback: EventListener): void => ipcRenderer.removeListener('team:deleted', callback),
-    removeOnMemberInvited: (callback: EventListener): void => ipcRenderer.removeListener('team:member-invited', callback),
-    removeOnMemberRoleUpdated: (callback: EventListener): void => ipcRenderer.removeListener('team:member-role-updated', callback),
-    removeOnMemberRemoved: (callback: EventListener): void => ipcRenderer.removeListener('team:member-removed', callback),
-    removeOnInvitationAccepted: (callback: EventListener): void => ipcRenderer.removeListener('team:invitation-accepted', callback),
-    removeOnInvitationRejected: (callback: EventListener): void => ipcRenderer.removeListener('team:invitation-rejected', callback),
-    removeOnTeamSwitched: (callback: EventListener): void => ipcRenderer.removeListener('team:switched', callback)
+    removeOnTeamCreated: (callback: EventListener): void => { ipcRenderer.removeListener('team:created', callback); },
+    removeOnTeamUpdated: (callback: EventListener): void => { ipcRenderer.removeListener('team:updated', callback); },
+    removeOnTeamDeleted: (callback: EventListener): void => { ipcRenderer.removeListener('team:deleted', callback); },
+    removeOnMemberInvited: (callback: EventListener): void => { ipcRenderer.removeListener('team:member-invited', callback); },
+    removeOnMemberRoleUpdated: (callback: EventListener): void => { ipcRenderer.removeListener('team:member-role-updated', callback); },
+    removeOnMemberRemoved: (callback: EventListener): void => { ipcRenderer.removeListener('team:member-removed', callback); },
+    removeOnInvitationAccepted: (callback: EventListener): void => { ipcRenderer.removeListener('team:invitation-accepted', callback); },
+    removeOnInvitationRejected: (callback: EventListener): void => { ipcRenderer.removeListener('team:invitation-rejected', callback); },
+    removeOnTeamSwitched: (callback: EventListener): void => { ipcRenderer.removeListener('team:switched', callback); }
   },
 
   // Real-time Collaboration APIs
@@ -554,53 +554,53 @@ const api = {
     cleanup: (): Promise<any> => ipcRenderer.invoke('collaboration:cleanup'),
     
     // Event Listeners - Session Events
-    onSessionShared: (callback: EventListener): void => ipcRenderer.on('collaboration:session-shared', callback),
-    onParticipantJoined: (callback: EventListener): void => ipcRenderer.on('collaboration:participant-joined', callback),
-    onParticipantLeft: (callback: EventListener): void => ipcRenderer.on('collaboration:participant-left', callback),
-    onSessionEnded: (callback: EventListener): void => ipcRenderer.on('collaboration:session-ended', callback),
-    onSessionSynced: (callback: EventListener): void => ipcRenderer.on('collaboration:session-synced', callback),
+    onSessionShared: (callback: EventListener): void => { ipcRenderer.on('collaboration:session-shared', callback); },
+    onParticipantJoined: (callback: EventListener): void => { ipcRenderer.on('collaboration:participant-joined', callback); },
+    onParticipantLeft: (callback: EventListener): void => { ipcRenderer.on('collaboration:participant-left', callback); },
+    onSessionEnded: (callback: EventListener): void => { ipcRenderer.on('collaboration:session-ended', callback); },
+    onSessionSynced: (callback: EventListener): void => { ipcRenderer.on('collaboration:session-synced', callback); },
     
     // Event Listeners - Note Events
-    onNoteCreated: (callback: EventListener): void => ipcRenderer.on('collaboration:note-created', callback),
-    onNoteUpdated: (callback: EventListener): void => ipcRenderer.on('collaboration:note-updated', callback),
+    onNoteCreated: (callback: EventListener): void => { ipcRenderer.on('collaboration:note-created', callback); },
+    onNoteUpdated: (callback: EventListener): void => { ipcRenderer.on('collaboration:note-updated', callback); },
     
     // Event Listeners - Room Events
-    onRoomJoined: (callback: EventListener): void => ipcRenderer.on('collaboration:room-joined', callback),
-    onRoomLeft: (callback: EventListener): void => ipcRenderer.on('collaboration:room-left', callback),
-    onWebSocketMessage: (callback: EventListener): void => ipcRenderer.on('collaboration:websocket-message', callback),
+    onRoomJoined: (callback: EventListener): void => { ipcRenderer.on('collaboration:room-joined', callback); },
+    onRoomLeft: (callback: EventListener): void => { ipcRenderer.on('collaboration:room-left', callback); },
+    onWebSocketMessage: (callback: EventListener): void => { ipcRenderer.on('collaboration:websocket-message', callback); },
     
     // Event Listeners - Presence Events
-    onPresenceUpdated: (callback: EventListener): void => ipcRenderer.on('collaboration:presence-updated', callback),
-    onPresenceChanged: (callback: EventListener): void => ipcRenderer.on('collaboration:presence-changed', callback),
+    onPresenceUpdated: (callback: EventListener): void => { ipcRenderer.on('collaboration:presence-updated', callback); },
+    onPresenceChanged: (callback: EventListener): void => { ipcRenderer.on('collaboration:presence-changed', callback); },
     
     // Remove Listeners - Session Events
-    removeOnSessionShared: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:session-shared', callback),
-    removeOnParticipantJoined: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:participant-joined', callback),
-    removeOnParticipantLeft: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:participant-left', callback),
-    removeOnSessionEnded: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:session-ended', callback),
-    removeOnSessionSynced: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:session-synced', callback),
+    removeOnSessionShared: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:session-shared', callback); },
+    removeOnParticipantJoined: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:participant-joined', callback); },
+    removeOnParticipantLeft: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:participant-left', callback); },
+    removeOnSessionEnded: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:session-ended', callback); },
+    removeOnSessionSynced: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:session-synced', callback); },
     
     // Remove Listeners - Note Events
-    removeOnNoteCreated: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:note-created', callback),
-    removeOnNoteUpdated: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:note-updated', callback),
+    removeOnNoteCreated: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:note-created', callback); },
+    removeOnNoteUpdated: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:note-updated', callback); },
     
     // Remove Listeners - Room Events
-    removeOnRoomJoined: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:room-joined', callback),
-    removeOnRoomLeft: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:room-left', callback),
-    removeOnWebSocketMessage: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:websocket-message', callback),
+    removeOnRoomJoined: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:room-joined', callback); },
+    removeOnRoomLeft: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:room-left', callback); },
+    removeOnWebSocketMessage: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:websocket-message', callback); },
     
     // Remove Listeners - Presence Events
-    removeOnPresenceUpdated: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:presence-updated', callback),
-    removeOnPresenceChanged: (callback: EventListener): void => ipcRenderer.removeListener('collaboration:presence-changed', callback)
+    removeOnPresenceUpdated: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:presence-updated', callback); },
+    removeOnPresenceChanged: (callback: EventListener): void => { ipcRenderer.removeListener('collaboration:presence-changed', callback); }
   },
 
   // New React Components API - Unified interface for type-safe IPC
   electronAPI: {
     ipcRenderer: {
       invoke: (channel: IPCChannel, ...args: any[]): Promise<any> => ipcRenderer.invoke(channel, ...args),
-      on: (channel: IPCChannel, listener: (event: IpcRendererEvent, ...args: any[]) => void): void => ipcRenderer.on(channel, listener),
-      off: (channel: IPCChannel, listener: (event: IpcRendererEvent, ...args: any[]) => void): void => ipcRenderer.removeListener(channel, listener),
-      removeAllListeners: (channel: IPCChannel): void => ipcRenderer.removeAllListeners(channel),
+      on: (channel: IPCChannel, listener: (event: IpcRendererEvent, ...args: any[]) => void): void => { ipcRenderer.on(channel, listener); },
+      off: (channel: IPCChannel, listener: (event: IpcRendererEvent, ...args: any[]) => void): void => { ipcRenderer.removeListener(channel, listener); },
+      removeAllListeners: (channel: IPCChannel): void => { ipcRenderer.removeAllListeners(channel); },
       send: (channel: IPCChannel, ...args: any[]): void => ipcRenderer.send(channel, ...args)
     },
     platform: process.platform
@@ -609,16 +609,16 @@ const api = {
   // For direct window management from React components
   mindStreamApp: {
     // Window controls
-    onClickThroughToggled: (callback: EventListener): void => ipcRenderer.on('click-through-toggled', callback),
-    removeClickThroughListener: (callback: EventListener): void => ipcRenderer.removeListener('click-through-toggled', callback)
+    onClickThroughToggled: (callback: EventListener): void => { ipcRenderer.on('click-through-toggled', callback); },
+    removeClickThroughListener: (callback: EventListener): void => { ipcRenderer.removeListener('click-through-toggled', callback); }
   },
 
   // Team view integration
   teamView: {
-    onTeamStateChanged: (callback: EventListener): void => ipcRenderer.on('team-context-changed', callback),
-    onShowTeamCreationWizard: (callback: EventListener): void => ipcRenderer.on('show-team-wizard', callback),
-    removeTeamStateListener: (callback: EventListener): void => ipcRenderer.removeListener('team-context-changed', callback),
-    removeTeamWizardListener: (callback: EventListener): void => ipcRenderer.removeListener('show-team-wizard', callback)
+    onTeamStateChanged: (callback: EventListener): void => { ipcRenderer.on('team-context-changed', callback); },
+    onShowTeamCreationWizard: (callback: EventListener): void => { ipcRenderer.on('show-team-wizard', callback); },
+    removeTeamStateListener: (callback: EventListener): void => { ipcRenderer.removeListener('team-context-changed', callback); },
+    removeTeamWizardListener: (callback: EventListener): void => { ipcRenderer.removeListener('show-team-wizard', callback); }
   }
 };
 

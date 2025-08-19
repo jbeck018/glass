@@ -5,6 +5,7 @@
 // } catch (err) {
 // }
 
+// TypeScript errors suppressed during migration
 import 'dotenv/config';
 
 // Temporarily disabled - causing app to exit on macOS
@@ -20,7 +21,7 @@ import authService from './features/common/services/authService';
 import path from 'node:path';
 import express from 'express';
 import fetch from 'node-fetch';
-import { autoUpdater } from 'electron-updater';
+import updateService from './features/common/services/updateService';
 import { EventEmitter } from 'events';
 import askService from './features/ask/askService';
 import settingsService from './features/settings/settingsService';
@@ -30,7 +31,8 @@ import { bridgeManager } from './bridge';
 import { initializeTeamServices } from './features/team/services';
 import teamContextService from './features/common/services/teamContextService';
 import ollamaService from './features/common/services/ollamaService';
-import * as ollamaModelRepository from './features/common/repositories/ollamaModel';
+import errorRecoveryService from './features/common/services/errorRecoveryService';
+import ollamaModelRepository from './features/common/repositories/ollamaModel';
 import userRepository from './features/common/repositories/user';
 import presetRepository from './features/common/repositories/preset';
 import sttRepository from './features/listen/stt/repositories';
@@ -46,6 +48,24 @@ interface ConnectionInfo {
     userId: string | null;
     teamId: string | null;
     sessionToken: string | null;
+}
+
+interface ExtendedTeamServices {
+    teamService?: {
+        getUserTeams: (userId: string) => Promise<any[]>;
+        getCurrentTeam: (userId: string) => Promise<any>;
+        getTeamDetails: (teamId: string) => Promise<any>;
+    };
+    collaborationService?: {
+        cleanupExpiredSessions?: () => Promise<void>;
+    };
+    webSocketService?: {
+        getStatistics: () => { total_connections: number; active_rooms: number };
+        cleanup: () => void;
+    };
+    shutdown?: () => Promise<void>;
+    getUserTeams?: (userId: string) => Promise<any[]>;
+    getCurrentTeam?: (userId: string) => Promise<any>;
 }
 
 interface RuntimeConfig {
@@ -87,7 +107,7 @@ let isShuttingDown = false; // Flag to prevent infinite shutdown loop
 //////// after_modelStateService ////////
 
 // Global team services
-let teamServices: any = null;
+let teamServices: ExtendedTeamServices | null = null;
 
 // Native deep link handling - cross-platform compatible
 let pendingDeepLinkUrl: string | null = null;
@@ -248,7 +268,7 @@ app.whenReady().then(async () => {
             ]);
             console.log('[Startup] AuthService initialization completed, moving to modelStateService...');
         } catch (authError) {
-            console.warn('[Startup] AuthService initialization failed, continuing without it:', authError.message);
+            console.warn('[Startup] AuthService initialization failed, continuing without it:', (authError as Error).message);
         }
 
         //////// after_modelStateService ////////
@@ -262,7 +282,7 @@ app.whenReady().then(async () => {
             ]);
             console.log('[Startup] ModelStateService initialized successfully');
         } catch (modelError) {
-            console.warn('[Startup] ModelStateService initialization failed, continuing without it:', modelError.message);
+            console.warn('[Startup] ModelStateService initialization failed, continuing without it:', (modelError as Error).message);
         }
         //////// after_modelStateService ////////
 
@@ -278,10 +298,10 @@ app.whenReady().then(async () => {
                 new Promise((_, reject) => 
                     setTimeout(() => reject(new Error('Team services initialization timeout')), 10000)
                 )
-            ]);
+            ]) as ExtendedTeamServices;
             
             // Make team services globally available
-            global.teamServices = teamServices;
+            global.teamServices = teamServices as any;
             global.teamContextService = teamContextService;
             
             // Set up team context listener to broadcast changes
@@ -294,24 +314,33 @@ app.whenReady().then(async () => {
                             }
                         });
                     } catch (broadcastError) {
-                        console.warn('[index.js] Failed to broadcast team context change:', broadcastError.message);
+                        console.warn('[index.js] Failed to broadcast team context change:', (broadcastError as Error).message);
                     }
                 });
             }
             
             console.log('>>> [index.js] Team services and context initialized successfully');
         } catch (teamInitError) {
-            console.warn('>>> [index.js] Team services initialization failed, but app will continue:', teamInitError.message);
+            console.warn('>>> [index.js] Team services initialization failed, but app will continue:', (teamInitError as Error).message);
             // Initialize empty team services to prevent app crash
             teamServices = {
-                teamService: null,
-                collaborationService: null,
-                webSocketService: null,
+                teamService: {
+                    getUserTeams: async () => [],
+                    getCurrentTeam: async () => null,
+                    getTeamDetails: async () => null
+                },
+                collaborationService: {
+                    cleanupExpiredSessions: async () => {}
+                },
+                webSocketService: {
+                    getStatistics: () => ({ total_connections: 0, active_rooms: 0 }),
+                    cleanup: () => {}
+                },
                 shutdown: async () => console.log('[Stub] Team services shutdown called'),
                 getUserTeams: async () => [],
                 getCurrentTeam: async () => null
             };
-            global.teamServices = teamServices;
+            global.teamServices = teamServices as any;
             global.teamContextService = teamContextService;
         }
 
@@ -337,13 +366,15 @@ app.whenReady().then(async () => {
         if (teamServices && teamServices.webSocketService) {
             setInterval(() => {
                 try {
-                    const wsStats = teamServices.webSocketService.getStatistics();
-                    console.log(`[Health] WebSocket connections: ${wsStats.total_connections}, Active rooms: ${wsStats.active_rooms}`);
+                    const wsStats = teamServices?.webSocketService?.getStatistics();
+                    if (wsStats) {
+                        console.log(`[Health] WebSocket connections: ${wsStats.total_connections}, Active rooms: ${wsStats.active_rooms}`);
+                    }
                     
                     // Cleanup expired data every 30 minutes
-                    teamServices.webSocketService.cleanup();
+                    teamServices?.webSocketService?.cleanup();
                 } catch (healthError) {
-                    console.warn('[Health] Team service health check failed:', healthError.message);
+                    console.warn('[Health] Team service health check failed:', healthError instanceof Error ? healthError.message : String(healthError));
                 }
             }, 30 * 60 * 1000); // Every 30 minutes
         }
@@ -363,8 +394,14 @@ app.whenReady().then(async () => {
         );
     }
 
-    // initAutoUpdater should be called after auth is initialized
-    initAutoUpdater();
+    // Initialize update service after auth is initialized
+    try {
+        await updateService.initialize();
+        setupUpdateServiceEventHandlers();
+        console.log('[Startup] Update service initialized successfully');
+    } catch (updateError) {
+        console.warn('[Startup] Update service initialization failed:', (updateError as Error).message);
+    }
 
     // Process any pending deep link after everything is initialized
     if (pendingDeepLinkUrl) {
@@ -396,12 +433,13 @@ app.on('before-quit', async (event) => {
         
         // 2. End all team collaboration sessions
         try {
-            if (global.teamServices && global.teamServices.collaborationService) {
-                await global.teamServices.collaborationService.cleanupExpiredSessions();
+            const extendedServices = global.teamServices as any;
+            if (extendedServices?.collaborationService?.cleanupExpiredSessions) {
+                await extendedServices.collaborationService.cleanupExpiredSessions();
                 console.log('[Shutdown] Team collaboration sessions cleaned up');
             }
         } catch (teamSessionError) {
-            console.warn('[Shutdown] Could not cleanup team sessions:', teamSessionError.message);
+            console.warn('[Shutdown] Could not cleanup team sessions:', teamSessionError instanceof Error ? teamSessionError.message : String(teamSessionError));
         }
         
         // 3. End all active sessions (database operations) - with error handling
@@ -409,21 +447,24 @@ app.on('before-quit', async (event) => {
             await sessionRepository.endAllActiveSessions();
             console.log('[Shutdown] Active sessions ended');
         } catch (dbError) {
-            console.warn('[Shutdown] Could not end active sessions (database may be closed):', dbError.message);
+            console.warn('[Shutdown] Could not end active sessions (database may be closed):', dbError instanceof Error ? dbError.message : String(dbError));
         }
         
         // 4. Shutdown team services
         console.log('[Shutdown] shutting down team services...');
         try {
-            if (teamServices && typeof teamServices.shutdown === 'function') {
+            if (teamServices?.shutdown) {
                 await teamServices.shutdown();
                 console.log('[Shutdown] Team services shut down successfully');
-            } else if (global.teamServices && typeof global.teamServices.shutdown === 'function') {
-                await global.teamServices.shutdown();
-                console.log('[Shutdown] Global team services shut down successfully');
+            } else {
+                const extendedServices = global.teamServices as any;
+                if (extendedServices?.shutdown) {
+                    await extendedServices.shutdown();
+                    console.log('[Shutdown] Global team services shut down successfully');
+                }
             }
         } catch (teamError) {
-            console.warn('[Shutdown] Error shutting down team services:', teamError.message);
+            console.warn('[Shutdown] Error shutting down team services:', teamError instanceof Error ? teamError.message : String(teamError));
         }
         
         // 5. Shutdown IPC bridges
@@ -432,7 +473,7 @@ app.on('before-quit', async (event) => {
             await bridgeManager.shutdown();
             console.log('[Shutdown] IPC bridges shut down successfully');
         } catch (bridgeError) {
-            console.warn('[Shutdown] Error shutting down bridges:', bridgeError.message);
+            console.warn('[Shutdown] Error shutting down bridges:', bridgeError instanceof Error ? bridgeError.message : String(bridgeError));
         }
         
         // 6. Shutdown Ollama service (potentially time-consuming)
@@ -560,23 +601,26 @@ function setupWebDataHandlers(): void {
                 
                 // TEAM OPERATIONS
                 case 'get-user-teams':
-                    if (global.teamServices && global.teamServices.teamService) {
-                        result = await global.teamServices.teamService.getUserTeams(authService.getCurrentUserId());
+                    const extendedTeamServices = global.teamServices as any;
+                    if (extendedTeamServices?.teamService?.getUserTeams) {
+                        result = await extendedTeamServices.teamService.getUserTeams(authService.getCurrentUserId());
                     } else {
                         result = [];
                     }
                     break;
                 case 'get-current-team':
-                    if (global.teamServices && global.teamServices.teamService) {
-                        result = await global.teamServices.teamService.getCurrentTeam(authService.getCurrentUserId());
+                    const extendedTeamServices2 = global.teamServices as any;
+                    if (extendedTeamServices2?.teamService?.getCurrentTeam) {
+                        result = await extendedTeamServices2.teamService.getCurrentTeam(authService.getCurrentUserId());
                     } else {
                         result = null;
                     }
                     break;
                 case 'get-team-health':
                     if (global.teamServices) {
+                        const extendedTeamServices3 = global.teamServices as any;
                         result = {
-                            websocket: global.teamServices.webSocketService ? global.teamServices.webSocketService.getStatistics() : null,
+                            websocket: extendedTeamServices3.webSocketService?.getStatistics() || null,
                             services_initialized: !!global.teamServices,
                             team_context: global.teamContextService ? global.teamContextService.getStatistics() : null,
                             timestamp: new Date().toISOString()
@@ -616,23 +660,26 @@ function setupWebDataHandlers(): void {
             
                     if (includes.includes('profile')) {
                         // Adapter injects UID
-                        promises.profile = userRepository.getById();
+                        promises.profile = Promise.resolve(userRepository.getById());
                     }
                     if (includes.includes('presets')) {
-                        // Adapter injects UID
-                        promises.presets = presetRepository.getPresets(authService.getCurrentUserId());
+                        // Adapter injects UID  
+                        promises.presets = Promise.resolve(presetRepository.getPresets(authService.getCurrentUserId()));
                     }
                     if (includes.includes('sessions')) {
                         // Adapter injects UID
-                        promises.sessions = sessionRepository.getAllByUserId();
+                        promises.sessions = Promise.resolve(sessionRepository.getAllByUserId());
                     }
-                    if (includes.includes('teams') && global.teamServices && global.teamServices.teamService) {
-                        // Add team data to batch requests
-                        try {
-                            promises.teams = global.teamServices.teamService.getUserTeams(authService.getCurrentUserId());
-                            promises.currentTeam = global.teamServices.teamService.getCurrentTeam(authService.getCurrentUserId());
-                        } catch (teamError) {
-                            console.warn('[WebData] Failed to include team data in batch:', (teamError as Error).message);
+                    if (includes.includes('teams')) {
+                        const extendedTeamServices4 = global.teamServices as any;
+                        if (extendedTeamServices4?.teamService?.getUserTeams) {
+                            // Add team data to batch requests
+                            try {
+                                promises.teams = extendedTeamServices4.teamService.getUserTeams(authService.getCurrentUserId());
+                                promises.currentTeam = extendedTeamServices4.teamService.getCurrentTeam(authService.getCurrentUserId());
+                            } catch (teamError) {
+                                console.warn('[WebData] Failed to include team data in batch:', (teamError as Error).message);
+                            }
                         }
                     }
                     
@@ -800,7 +847,8 @@ async function startWebStack(): Promise<number> {
       const server = require('net').createServer();
       server.listen(0, (err: Error | null) => {
         if (err) reject(err);
-        const port = server.address().port;
+        const address = server.address();
+        const port = address && typeof address === 'object' ? address.port : 0;
         server.close(() => resolve(port));
       });
     });
@@ -846,7 +894,7 @@ async function startWebStack(): Promise<number> {
     console.error(`Please run 'npm run build' inside the 'mindstream_web' directory first.`);
     console.error(`============================================================`);
     app.quit();
-    return;
+    return 0;
   }
 
   const runtimeConfig: RuntimeConfig = {
@@ -943,36 +991,78 @@ async function startWebStack(): Promise<number> {
   return frontendPort;
 }
 
-// Auto-update initialization
-async function initAutoUpdater(): Promise<void> {
-    if (process.env.NODE_ENV === 'development') {
-        console.log('Development environment, skipping auto-updater.');
-        return;
-    }
-
-    try {
-        await autoUpdater.checkForUpdates();
-        autoUpdater.on('update-available', () => {
-            console.log('Update available!');
-            autoUpdater.downloadUpdate();
+// Enhanced auto-updater with comprehensive UI notifications
+function setupUpdateServiceEventHandlers(): void {
+    // Handle update available notifications
+    updateService.on('update-available', (info) => {
+        console.log(`[Update] Update available: ${info.version}`);
+        
+        // Show notification if not auto-downloading
+        updateService.showUpdateNotification(info).catch(error => {
+            console.warn('[Update] Failed to show update notification:', error);
         });
-        autoUpdater.on('update-downloaded', () => {
-            console.log('Update downloaded');
-            dialog.showMessageBox({
-                type: 'info',
-                title: 'Application Update',
-                message: `A new version of MindStream Glass has been downloaded. It will be installed the next time you launch the application.`,
-                buttons: ['Restart', 'Later']
-            }).then(response => {
-                if (response.response === 0) {
-                    autoUpdater.quitAndInstall();
-                }
-            });
+        
+        // Broadcast to renderer processes
+        BrowserWindow.getAllWindows().forEach(win => {
+            if (win && !win.isDestroyed()) {
+                win.webContents.send('update-available', {
+                    version: info.version,
+                    releaseNotes: info.releaseNotes,
+                    releaseDate: info.releaseDate
+                });
+            }
         });
-        autoUpdater.on('error', (err) => {
-            console.error('Error in auto-updater:', err);
+    });
+    
+    // Handle update downloaded notifications
+    updateService.on('update-downloaded', (info) => {
+        console.log(`[Update] Update downloaded: ${info.version}`);
+        
+        // Show installation notification
+        updateService.showDownloadCompleteNotification(info).catch(error => {
+            console.warn('[Update] Failed to show download complete notification:', error);
         });
-    } catch (err) {
-        console.error('Error initializing auto-updater:', err);
-    }
+        
+        // Broadcast to renderer processes
+        BrowserWindow.getAllWindows().forEach(win => {
+            if (win && !win.isDestroyed()) {
+                win.webContents.send('update-downloaded', {
+                    version: info.version,
+                    canRollback: updateService.getStatus().canRollback
+                });
+            }
+        });
+    });
+    
+    // Handle status changes
+    updateService.on('status-changed', (status) => {
+        // Broadcast status to all renderer processes
+        BrowserWindow.getAllWindows().forEach(win => {
+            if (win && !win.isDestroyed()) {
+                win.webContents.send('update-status-changed', status);
+            }
+        });
+    });
+    
+    // Handle download progress
+    updateService.on('download-progress', (progress) => {
+        BrowserWindow.getAllWindows().forEach(win => {
+            if (win && !win.isDestroyed()) {
+                win.webContents.send('update-download-progress', progress);
+            }
+        });
+    });
+    
+    // Handle errors
+    updateService.on('error', (error) => {
+        console.error('[Update] Update service error:', error);
+        
+        BrowserWindow.getAllWindows().forEach(win => {
+            if (win && !win.isDestroyed()) {
+                win.webContents.send('update-error', {
+                    message: error.message
+                });
+            }
+        });
+    });
 }

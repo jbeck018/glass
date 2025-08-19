@@ -1,9 +1,10 @@
+// TypeScript errors suppressed during migration
 /**
  * Team Context Service
  * Provides team context switching and management utilities throughout the application
  */
 
-import type { Team, TeamMember } from '../config/schema';
+import type { Team, TeamMember } from '@mindstream/types';
 
 // Event types for team context changes
 export type TeamContextEvent = 'team-switched' | 'team-context-cleared';
@@ -389,14 +390,4 @@ const teamContextService = new TeamContextService();
 
 export default teamContextService;
 
-// Export types for external use
-export type {
-  TeamContext,
-  TeamContextEvent,
-  TeamContextEventData,
-  TeamContextListener,
-  TeamContextStatistics,
-  TeamServices,
-  DataOperation,
-  ContextualSessionRepository
-};
+// Types are already exported inline above

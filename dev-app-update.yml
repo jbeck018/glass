@@ -1,0 +1,16 @@
+# Development Auto-Update Configuration
+# This file is used for testing auto-updates in development mode
+
+provider: github
+owner: mindstream-ai
+repo: glass
+token: ${GITHUB_TOKEN}
+
+# Development update channel
+channel: latest
+
+# For testing with local server
+# provider: generic
+# url: http://localhost:3000/updates/
+
+updaterCacheDirName: mindstream-glass-updater

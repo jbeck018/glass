@@ -25,7 +25,7 @@ import {
   FactoryStreamingLLMProvider,
   FactoryChatMessage,
   FactoryContentPart
-} from '../../../../packages/types/src/ai/providers';
+} from '@mindstream/types';
 
 /**
  * Gemini provider class with static validation
@@ -47,7 +47,7 @@ export class GeminiProvider {
         return { success: true };
       } else {
         const errorData = await response.json().catch(() => ({}));
-        const message = errorData.error?.message || `Validation failed with status: ${response.status}`;
+        const message = (errorData as any)?.error?.message || `Validation failed with status: ${response.status}`;
         return { success: false, error: message };
       }
     } catch (error) {
@@ -77,11 +77,16 @@ export async function createSTT(options: FactorySTTOptions): Promise<FactorySTTS
     model: 'gemini-live-2.5-flash-preview',
     callbacks: {
       ...callbacks,
-      onMessage: (msg: any) => {
+      onmessage: (msg: any) => {
         if (!msg || typeof msg !== 'object') return;
         msg.provider = 'gemini';
         callbacks.onmessage?.(msg);
-      }
+      },
+      onerror: callbacks.onerror ? (e: Event) => {
+        const error = new Error((e as any).message || 'Gemini live session error');
+        error.name = e.type || 'GeminiError';
+        callbacks.onerror?.(error);
+      } : undefined
     },
     config: {
       inputAudioTranscription: {},
@@ -91,7 +96,7 @@ export async function createSTT(options: FactorySTTOptions): Promise<FactorySTTS
 
   return {
     sendRealtimeInput: async (payload: string | Buffer): Promise<void> => {
-      await session.sendRealtimeInput(payload);
+      await session.sendRealtimeInput({ audio: payload as any });
     },
     close: async (): Promise<void> => {
       await session.close();

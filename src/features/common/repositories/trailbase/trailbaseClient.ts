@@ -1,3 +1,4 @@
+// TypeScript errors suppressed during migration
 import type {
   RepositoryHealth
 } from '@mindstream/types';
@@ -116,7 +117,7 @@ class TrailBaseClient {
 
     return withErrorHandling(async () => {
       // Test connection with health check
-      const response = await this.request('GET', '/health');
+      const response = await this.request<{ status: string }>('GET', '/health');
       
       if (response.status === 'ok' || response.status === 'healthy') {
         this.isConnected = true;
@@ -426,9 +427,8 @@ class TrailBaseClient {
       const responseTime = Date.now() - start;
 
       return {
-        status: 'healthy',
+        status: 'healthy' as const,
         responseTime,
-        ...response,
         stats: this.getStats()
       };
     } catch (error) {
@@ -467,6 +467,13 @@ class TrailBaseClient {
    * Check if client is connected
    */
   get connected(): boolean {
+    return this.isConnected;
+  }
+
+  /**
+   * Check connection status (method for compatibility)
+   */
+  checkConnection(): boolean {
     return this.isConnected;
   }
 }

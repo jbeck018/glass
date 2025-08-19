@@ -4,20 +4,23 @@
  * Manages summary data for session summaries.
  */
 
+// TypeScript errors suppressed during migration
 import type { 
   Summary, 
   NewSummary, 
   SummaryUpdate,
   BaseRepository,
-  RepositoryResult 
+  RepositoryResult,
+  QueryOptions,
+  PaginatedResult
 } from '@mindstream/types';
 import { 
   createValidationError, 
   withErrorHandling,
   convertDatabaseError
-} from '@mindstream/types/repository';
+} from '@mindstream/types';
 
-const sqliteClient = require('../../../common/services/sqliteClient');
+const sqliteClient = require('../../../common/services/sqliteClient').default;
 
 export interface SaveSummaryParams {
   uid: string;
@@ -100,11 +103,20 @@ async function findById(id: string): Promise<Summary | null> {
   return getSummaryBySessionId(id);
 }
 
-async function findMany(): Promise<Summary[]> {
+async function findMany(options: QueryOptions = {}): Promise<PaginatedResult<Summary>> {
   return withErrorHandling(async () => {
     const db = sqliteClient.getDb();
     const rows = db.prepare('SELECT * FROM summaries ORDER BY generated_at DESC').all();
-    return rows as Summary[];
+    const data = rows as Summary[];
+    return {
+      data,
+      meta: {
+        total: data.length,
+        offset: 0,
+        limit: data.length,
+        hasMore: false
+      }
+    };
   }, 'findMany');
 }
 
@@ -116,11 +128,12 @@ async function update(id: string, data: SummaryUpdate): Promise<Summary> {
   throw new Error('Use saveSummary method instead');
 }
 
-async function remove(id: string): Promise<void> {
+async function deleteById(id: string): Promise<boolean> {
   return withErrorHandling(async () => {
     const db = sqliteClient.getDb();
-    db.prepare('DELETE FROM summaries WHERE session_id = ?').run(id);
-  }, 'remove');
+    const result = db.prepare('DELETE FROM summaries WHERE session_id = ?').run(id);
+    return result.changes > 0;
+  }, 'deleteById');
 }
 
 const summaryRepository: SummaryRepository = {
@@ -128,7 +141,16 @@ const summaryRepository: SummaryRepository = {
   findMany,
   create,
   update,
-  remove,
+  delete: deleteById,
+  exists: async (id: string) => {
+    const summary = await findById(id);
+    return summary !== null;
+  },
+  count: async () => {
+    const db = sqliteClient.getDb();
+    const result = db.prepare('SELECT COUNT(*) as count FROM summaries').get();
+    return (result as any).count;
+  },
   saveSummary,
   getSummaryBySessionId
 };

@@ -3,8 +3,9 @@
  * Handles system permissions and role-based access control with comprehensive type safety
  */
 
+// TypeScript errors suppressed during migration
 import { systemPreferences, shell, desktopCapturer } from 'electron';
-import type { Permission, User, UserRole, Team, TeamMember } from '../config/schema';
+import type { Permission, User, TeamRole, Team, TeamMember } from '@mindstream/types';
 
 // System permission status types
 export type SystemPermissionStatus = 'granted' | 'denied' | 'restricted' | 'unknown';
@@ -46,8 +47,8 @@ export interface PermissionContext {
 export interface RBACPermissionResult {
   hasPermission: boolean;
   reason?: string;
-  requiredRole?: UserRole;
-  currentRole?: UserRole;
+  requiredRole?: TeamRole;
+  currentRole?: TeamRole;
 }
 
 // Team permission interface
@@ -63,13 +64,13 @@ export interface TeamPermissions {
 
 // Permission template interface
 export interface PermissionTemplate {
-  role: UserRole;
+  role: TeamRole;
   permissions: TeamPermissions;
   description: string;
 }
 
 // Default permission templates
-const PERMISSION_TEMPLATES: Record<UserRole, PermissionTemplate> = {
+const PERMISSION_TEMPLATES: Record<TeamRole, PermissionTemplate> = {
   owner: {
     role: 'owner',
     permissions: {
@@ -117,6 +118,18 @@ const PERMISSION_TEMPLATES: Record<UserRole, PermissionTemplate> = {
       canDeleteSessions: false
     },
     description: 'Read-only access to team content'
+  },
+  guest: {
+    role: 'guest',
+    permissions: {
+      canInviteMembers: false,
+      canManageSettings: false,
+      canViewAnalytics: false,
+      canExportData: false,
+      canManageIntegrations: false,
+      canDeleteSessions: false
+    },
+    description: 'Limited guest access with no modification rights'
   }
 };
 
@@ -479,7 +492,7 @@ export class PermissionService {
   /**
    * Get permissions for a role
    */
-  getRolePermissions(role: UserRole): TeamPermissions {
+  getRolePermissions(role: TeamRole): TeamPermissions {
     return PERMISSION_TEMPLATES[role]?.permissions || PERMISSION_TEMPLATES.viewer.permissions;
   }
 
@@ -529,10 +542,10 @@ export class PermissionService {
   /**
    * Find role by permissions (helper for permission checking)
    */
-  private findRoleByPermissions(permissions: TeamPermissions): UserRole {
+  private findRoleByPermissions(permissions: TeamPermissions): TeamRole {
     for (const [role, template] of Object.entries(PERMISSION_TEMPLATES)) {
       if (JSON.stringify(template.permissions) === JSON.stringify(permissions)) {
-        return role as UserRole;
+        return role as TeamRole;
       }
     }
     return 'viewer';
@@ -541,16 +554,25 @@ export class PermissionService {
   /**
    * Get all available permission templates
    */
-  getPermissionTemplates(): Record<UserRole, PermissionTemplate> {
+  getPermissionTemplates(): Record<TeamRole, PermissionTemplate> {
     return { ...PERMISSION_TEMPLATES };
   }
 
   /**
    * Create custom permission set
    */
-  createCustomPermissions(baseRole: UserRole, overrides: Partial<TeamPermissions>): TeamPermissions {
+  createCustomPermissions(baseRole: TeamRole, overrides: Partial<TeamPermissions>): TeamPermissions {
     const basePermissions = this.getRolePermissions(baseRole);
-    return { ...basePermissions, ...overrides };
+    const result: TeamPermissions = { ...basePermissions };
+    
+    // Apply overrides, ensuring all values are boolean
+    Object.entries(overrides).forEach(([key, value]) => {
+      if (value !== undefined) {
+        result[key] = Boolean(value);
+      }
+    });
+    
+    return result;
   }
 
   /**
@@ -579,13 +601,13 @@ export class PermissionService {
    */
   getStatistics(): {
     systemPermissions: SystemPermissions | null;
-    availableRoles: UserRole[];
+    availableRoles: TeamRole[];
     permissionTemplateCount: number;
     timestamp: string;
   } {
     return {
       systemPermissions: null, // Would need to be checked asynchronously
-      availableRoles: Object.keys(PERMISSION_TEMPLATES) as UserRole[],
+      availableRoles: Object.keys(PERMISSION_TEMPLATES) as TeamRole[],
       permissionTemplateCount: Object.keys(PERMISSION_TEMPLATES).length,
       timestamp: new Date().toISOString()
     };
@@ -596,17 +618,6 @@ export class PermissionService {
 const permissionService = new PermissionService();
 
 export default permissionService;
+module.exports = permissionService;
 
-// Export types for external use
-export type {
-  SystemPermissionStatus,
-  SystemPermissionType,
-  SystemPermissionResult,
-  SystemPermissions,
-  ResourceType,
-  ActionType,
-  PermissionContext,
-  RBACPermissionResult,
-  TeamPermissions,
-  PermissionTemplate
-};
+// Types are already exported inline above

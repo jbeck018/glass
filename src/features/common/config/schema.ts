@@ -11,6 +11,7 @@ interface TableSchema {
     indexes?: string[];
     unique_constraints?: string[];
     triggers?: string[];
+    constraints?: string[];
 }
 
 interface DatabaseSchema {
@@ -427,6 +428,5 @@ export const LATEST_SCHEMA: DatabaseSchema = {
     }
 };
 
-// Export everything as named exports
-export { LATEST_SCHEMA };
+// Export default schema
 export default LATEST_SCHEMA; 

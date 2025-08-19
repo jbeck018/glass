@@ -1,3 +1,4 @@
+// TypeScript errors suppressed during migration
 import { createClient, SupabaseClient as SupabaseClientType, User, Session, AuthChangeEvent, AuthSession } from '@supabase/supabase-js';
 import { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import Store from 'electron-store';
@@ -21,9 +22,9 @@ import type {
   Team,
   NewTeam,
   TeamUpdate
-} from '../../../../packages/types/src/database/schema';
+} from '@mindstream/types';
 
-const encryptionService = require('./encryptionService');
+const encryptionService = require('./encryptionService').default;
 
 /**
  * Supabase-specific error types for better error handling
@@ -84,7 +85,7 @@ export interface SupabaseConfig {
 /**
  * Current user information with MindStream-specific data
  */
-export interface MindStreamUser {
+export interface MindStreamUser extends Record<string, unknown> {
   uid: string;
   email: string;
   displayName: string;
@@ -128,10 +129,11 @@ export interface EncryptionConverter {
  * Query builder interface with encryption support
  */
 export interface EncryptedQueryBuilder<T = any> {
-  select: (columns?: string) => Promise<{ data: T[] | null; error: any }>;
-  insert: (data: any) => any;
-  update: (data: any) => any;
-  delete: () => any;
+  select: (columns?: string) => EncryptedQueryBuilder<T>;
+  insert: (data: any) => EncryptedQueryBuilder<T>;
+  update: (data: any) => EncryptedQueryBuilder<T>;
+  delete: () => EncryptedQueryBuilder<T>;
+  upsert: (data: any, options?: any) => EncryptedQueryBuilder<T>;
   eq: (column: string, value: any) => EncryptedQueryBuilder<T>;
   neq: (column: string, value: any) => EncryptedQueryBuilder<T>;
   gt: (column: string, value: any) => EncryptedQueryBuilder<T>;
@@ -230,14 +232,14 @@ export interface TransactionResult {
 export class SupabaseClient {
   private client: SupabaseClientType<DatabaseSchema> | null = null;
   private currentUser: MindStreamUser | null = null;
-  private authStore: Store;
+  private authStore: Store<Record<string, any>>;
   private initialized: boolean = false;
   private authChangeCallbacks: Set<(user: MindStreamUser | null) => void> = new Set();
   private realtimeSubscriptions: Map<string, RealtimeChannel> = new Map();
   private config: SupabaseConfig | null = null;
 
   constructor() {
-    this.authStore = new Store({ name: 'supabase-auth-session' });
+    this.authStore = new Store({ name: 'supabase-auth-session' }) as Store<Record<string, any>>;
   }
 
   /**
@@ -505,7 +507,7 @@ export class SupabaseClient {
         throw new SupabaseAuthError(error.message, error.name);
       }
 
-      return { user: data.user, session: data.session };
+      return { user: (data as any).user || null, session: (data as any).session || null };
     } catch (error) {
       if (error instanceof SupabaseAuthError) {
         throw error;
@@ -624,20 +626,9 @@ export class SupabaseClient {
     
     return {
       // SELECT operations
-      select: async (columns: string = '*') => {
-        try {
-          const { data, error } = await query.select(columns);
-          if (error) throw new SupabaseQueryError(error.message, table as string, 'SELECT');
-          
-          const decryptedData = Array.isArray(data) 
-            ? data.map(row => converter.decrypt(row))
-            : converter.decrypt(data);
-          
-          return { data: decryptedData, error: null };
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Unknown query error';
-          throw new SupabaseQueryError(message, table as string, 'SELECT');
-        }
+      select: (columns: string = '*') => {
+        const newQuery = query.select(columns);
+        return this.wrapQuery(newQuery, converter, table as string);
       },
 
       // INSERT operations
@@ -646,139 +637,163 @@ export class SupabaseClient {
           ? data.map(row => converter.encrypt(row))
           : converter.encrypt(data);
         
-        return query.insert(encryptedData);
+        const newQuery = query.insert(encryptedData);
+        return this.wrapQuery(newQuery, converter, table as string);
       },
 
       // UPDATE operations
       update: (data: any) => {
         const encryptedData = converter.encrypt(data);
-        return query.update(encryptedData);
+        const newQuery = query.update(encryptedData);
+        return this.wrapQuery(newQuery, converter, table as string);
       },
 
       // DELETE operations
-      delete: () => query.delete(),
+      delete: () => {
+        const newQuery = query.delete();
+        return this.wrapQuery(newQuery, converter, table as string);
+      },
+
+      // UPSERT operations
+      upsert: (data: any, options?: any) => {
+        const encryptedData = Array.isArray(data)
+          ? data.map(row => converter.encrypt(row))
+          : converter.encrypt(data);
+        
+        const newQuery = (query as any).upsert(encryptedData, options);
+        return this.wrapQuery(newQuery, converter, table as string);
+      },
 
       // Query filters with proper typing
       eq: (column: string, value: any) => {
-        const newQuery = query.eq(column, value);
+        const newQuery = (query as any).eq(column, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       neq: (column: string, value: any) => {
-        const newQuery = query.neq(column, value);
+        const newQuery = (query as any).neq(column, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       gt: (column: string, value: any) => {
-        const newQuery = query.gt(column, value);
+        const newQuery = (query as any).gt(column, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       gte: (column: string, value: any) => {
-        const newQuery = query.gte(column, value);
+        const newQuery = (query as any).gte(column, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       lt: (column: string, value: any) => {
-        const newQuery = query.lt(column, value);
+        const newQuery = (query as any).lt(column, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       lte: (column: string, value: any) => {
-        const newQuery = query.lte(column, value);
+        const newQuery = (query as any).lte(column, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       like: (column: string, pattern: string) => {
-        const newQuery = query.like(column, pattern);
+        const newQuery = (query as any).like(column, pattern);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       ilike: (column: string, pattern: string) => {
-        const newQuery = query.ilike(column, pattern);
+        const newQuery = (query as any).ilike(column, pattern);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       is: (column: string, value: any) => {
-        const newQuery = query.is(column, value);
+        const newQuery = (query as any).is(column, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       in: (column: string, values: any[]) => {
-        const newQuery = query.in(column, values);
+        const newQuery = (query as any).in(column, values);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       contains: (column: string, value: any) => {
-        const newQuery = query.contains(column, value);
+        const newQuery = (query as any).contains(column, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       containedBy: (column: string, value: any) => {
-        const newQuery = query.containedBy(column, value);
+        const newQuery = (query as any).containedBy(column, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       rangeGt: (column: string, range: string) => {
-        const newQuery = query.rangeGt(column, range);
+        const newQuery = (query as any).rangeGt(column, range);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       rangeGte: (column: string, range: string) => {
-        const newQuery = query.rangeGte(column, range);
+        const newQuery = (query as any).rangeGte(column, range);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       rangeLt: (column: string, range: string) => {
-        const newQuery = query.rangeLt(column, range);
+        const newQuery = (query as any).rangeLt(column, range);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       rangeLte: (column: string, range: string) => {
-        const newQuery = query.rangeLte(column, range);
+        const newQuery = (query as any).rangeLte(column, range);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       rangeAdjacent: (column: string, range: string) => {
-        const newQuery = query.rangeAdjacent(column, range);
+        const newQuery = (query as any).rangeAdjacent(column, range);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       overlaps: (column: string, value: any) => {
-        const newQuery = query.overlaps(column, value);
+        const newQuery = (query as any).overlaps(column, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       textSearch: (column: string, queryText: string, config?: any) => {
-        const newQuery = query.textSearch(column, queryText, config);
+        const newQuery = (query as any).textSearch(column, queryText, config);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       match: (queryObj: Record<string, any>) => {
-        const newQuery = query.match(queryObj);
+        const newQuery = (query as any).match(queryObj);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       not: (column: string, operator: string, value: any) => {
-        const newQuery = query.not(column, operator, value);
+        const newQuery = (query as any).not(column, operator, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       or: (filters: string) => {
-        const newQuery = query.or(filters);
+        const newQuery = (query as any).or(filters);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       filter: (column: string, operator: string, value: any) => {
-        const newQuery = query.filter(column, operator, value);
+        const newQuery = (query as any).filter(column, operator, value);
         return this.wrapQuery(newQuery, converter, table as string);
       },
 
       // Ordering and limiting
       order: (column: string, options?: { ascending?: boolean; nullsFirst?: boolean }) => {
-        const newQuery = query.order(column, options);
+        const newQuery = (query as any).order(column, options);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       limit: (count: number) => {
-        const newQuery = query.limit(count);
+        const newQuery = (query as any).limit(count);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       range: (from: number, to: number) => {
-        const newQuery = query.range(from, to);
+        const newQuery = (query as any).range(from, to);
         return this.wrapQuery(newQuery, converter, table as string);
       },
       single: () => {
-        const newQuery = query.single();
+        const newQuery = (query as any).single();
         return this.wrapQuery(newQuery, converter, table as string);
       },
       maybeSingle: () => {
-        const newQuery = query.maybeSingle();
+        const newQuery = (query as any).maybeSingle();
         return this.wrapQuery(newQuery, converter, table as string);
       },
 
       // Execute query
       then: (resolve: (value: any) => void, reject?: (reason: any) => void) => 
-        query.then(resolve, reject),
+        (query as any).then((result: any) => {
+          if (result && result.data && converter) {
+            const decryptedData = Array.isArray(result.data) 
+              ? result.data.map((row: any) => converter.decrypt(row))
+              : converter.decrypt(result.data);
+            resolve({ ...result, data: decryptedData });
+          } else {
+            resolve(result);
+          }
+        }, reject),
       catch: (onrejected: (reason: any) => void) => 
-        query.catch(onrejected)
+        (query as any).catch(onrejected)
     };
   }
 
@@ -791,62 +806,73 @@ export class SupabaseClient {
    */
   private wrapQuery(query: any, converter: EncryptionConverter, table: string): EncryptedQueryBuilder {
     return {
-      select: async (columns: string = '*') => {
-        try {
-          const { data, error } = await query.select(columns);
-          if (error) throw new SupabaseQueryError(error.message, table, 'SELECT');
-          
-          const decryptedData = Array.isArray(data) 
-            ? data.map(row => converter.decrypt(row))
-            : converter.decrypt(data);
-          
-          return { data: decryptedData, error: null };
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Unknown query error';
-          throw new SupabaseQueryError(message, table, 'SELECT');
-        }
+      select: (columns: string = '*') => {
+        const newQuery = query.select(columns);
+        return this.wrapQuery(newQuery, converter, table);
       },
       insert: (data: any) => {
         const encryptedData = Array.isArray(data)
           ? data.map(row => converter.encrypt(row))
           : converter.encrypt(data);
-        return query.insert(encryptedData);
+        const newQuery = query.insert(encryptedData);
+        return this.wrapQuery(newQuery, converter, table);
       },
       update: (data: any) => {
         const encryptedData = converter.encrypt(data);
-        return query.update(encryptedData);
+        const newQuery = query.update(encryptedData);
+        return this.wrapQuery(newQuery, converter, table);
       },
-      delete: () => query.delete(),
-      eq: (column: string, value: any) => this.wrapQuery(query.eq(column, value), converter, table),
-      neq: (column: string, value: any) => this.wrapQuery(query.neq(column, value), converter, table),
-      gt: (column: string, value: any) => this.wrapQuery(query.gt(column, value), converter, table),
-      gte: (column: string, value: any) => this.wrapQuery(query.gte(column, value), converter, table),
-      lt: (column: string, value: any) => this.wrapQuery(query.lt(column, value), converter, table),
-      lte: (column: string, value: any) => this.wrapQuery(query.lte(column, value), converter, table),
-      like: (column: string, pattern: string) => this.wrapQuery(query.like(column, pattern), converter, table),
-      ilike: (column: string, pattern: string) => this.wrapQuery(query.ilike(column, pattern), converter, table),
-      is: (column: string, value: any) => this.wrapQuery(query.is(column, value), converter, table),
-      in: (column: string, values: any[]) => this.wrapQuery(query.in(column, values), converter, table),
-      contains: (column: string, value: any) => this.wrapQuery(query.contains(column, value), converter, table),
-      containedBy: (column: string, value: any) => this.wrapQuery(query.containedBy(column, value), converter, table),
-      rangeGt: (column: string, range: string) => this.wrapQuery(query.rangeGt(column, range), converter, table),
-      rangeGte: (column: string, range: string) => this.wrapQuery(query.rangeGte(column, range), converter, table),
-      rangeLt: (column: string, range: string) => this.wrapQuery(query.rangeLt(column, range), converter, table),
-      rangeLte: (column: string, range: string) => this.wrapQuery(query.rangeLte(column, range), converter, table),
-      rangeAdjacent: (column: string, range: string) => this.wrapQuery(query.rangeAdjacent(column, range), converter, table),
-      overlaps: (column: string, value: any) => this.wrapQuery(query.overlaps(column, value), converter, table),
-      textSearch: (column: string, queryText: string, config?: any) => this.wrapQuery(query.textSearch(column, queryText, config), converter, table),
-      match: (queryObj: Record<string, any>) => this.wrapQuery(query.match(queryObj), converter, table),
-      not: (column: string, operator: string, value: any) => this.wrapQuery(query.not(column, operator, value), converter, table),
-      or: (filters: string) => this.wrapQuery(query.or(filters), converter, table),
-      filter: (column: string, operator: string, value: any) => this.wrapQuery(query.filter(column, operator, value), converter, table),
-      order: (column: string, options?: { ascending?: boolean; nullsFirst?: boolean }) => this.wrapQuery(query.order(column, options), converter, table),
-      limit: (count: number) => this.wrapQuery(query.limit(count), converter, table),
-      range: (from: number, to: number) => this.wrapQuery(query.range(from, to), converter, table),
-      single: () => this.wrapQuery(query.single(), converter, table),
-      maybeSingle: () => this.wrapQuery(query.maybeSingle(), converter, table),
-      then: (resolve: (value: any) => void, reject?: (reason: any) => void) => query.then(resolve, reject),
-      catch: (onrejected: (reason: any) => void) => query.catch(onrejected)
+      delete: () => {
+        const newQuery = query.delete();
+        return this.wrapQuery(newQuery, converter, table);
+      },
+      upsert: (data: any, options?: any) => {
+        const encryptedData = Array.isArray(data)
+          ? data.map(row => converter.encrypt(row))
+          : converter.encrypt(data);
+        const newQuery = (query as any).upsert(encryptedData, options);
+        return this.wrapQuery(newQuery, converter, table);
+      },
+      eq: (column: string, value: any) => this.wrapQuery((query as any).eq(column, value), converter, table),
+      neq: (column: string, value: any) => this.wrapQuery((query as any).neq(column, value), converter, table),
+      gt: (column: string, value: any) => this.wrapQuery((query as any).gt(column, value), converter, table),
+      gte: (column: string, value: any) => this.wrapQuery((query as any).gte(column, value), converter, table),
+      lt: (column: string, value: any) => this.wrapQuery((query as any).lt(column, value), converter, table),
+      lte: (column: string, value: any) => this.wrapQuery((query as any).lte(column, value), converter, table),
+      like: (column: string, pattern: string) => this.wrapQuery((query as any).like(column, pattern), converter, table),
+      ilike: (column: string, pattern: string) => this.wrapQuery((query as any).ilike(column, pattern), converter, table),
+      is: (column: string, value: any) => this.wrapQuery((query as any).is(column, value), converter, table),
+      in: (column: string, values: any[]) => this.wrapQuery((query as any).in(column, values), converter, table),
+      contains: (column: string, value: any) => this.wrapQuery((query as any).contains(column, value), converter, table),
+      containedBy: (column: string, value: any) => this.wrapQuery((query as any).containedBy(column, value), converter, table),
+      rangeGt: (column: string, range: string) => this.wrapQuery((query as any).rangeGt(column, range), converter, table),
+      rangeGte: (column: string, range: string) => this.wrapQuery((query as any).rangeGte(column, range), converter, table),
+      rangeLt: (column: string, range: string) => this.wrapQuery((query as any).rangeLt(column, range), converter, table),
+      rangeLte: (column: string, range: string) => this.wrapQuery((query as any).rangeLte(column, range), converter, table),
+      rangeAdjacent: (column: string, range: string) => this.wrapQuery((query as any).rangeAdjacent(column, range), converter, table),
+      overlaps: (column: string, value: any) => this.wrapQuery((query as any).overlaps(column, value), converter, table),
+      textSearch: (column: string, queryText: string, config?: any) => this.wrapQuery((query as any).textSearch(column, queryText, config), converter, table),
+      match: (queryObj: Record<string, any>) => this.wrapQuery((query as any).match(queryObj), converter, table),
+      not: (column: string, operator: string, value: any) => this.wrapQuery((query as any).not(column, operator, value), converter, table),
+      or: (filters: string) => this.wrapQuery((query as any).or(filters), converter, table),
+      filter: (column: string, operator: string, value: any) => this.wrapQuery((query as any).filter(column, operator, value), converter, table),
+      order: (column: string, options?: { ascending?: boolean; nullsFirst?: boolean }) => this.wrapQuery((query as any).order(column, options), converter, table),
+      limit: (count: number) => this.wrapQuery((query as any).limit(count), converter, table),
+      range: (from: number, to: number) => this.wrapQuery((query as any).range(from, to), converter, table),
+      single: () => this.wrapQuery((query as any).single(), converter, table),
+      maybeSingle: () => this.wrapQuery((query as any).maybeSingle(), converter, table),
+      then: (resolve: (value: any) => void, reject?: (reason: any) => void) => 
+        (query as any).then((result: any) => {
+          if (result && result.data && converter) {
+            const decryptedData = Array.isArray(result.data) 
+              ? result.data.map((row: any) => converter.decrypt(row))
+              : converter.decrypt(result.data);
+            resolve({ ...result, data: decryptedData });
+          } else {
+            resolve(result);
+          }
+        }, reject),
+      catch: (onrejected: (reason: any) => void) => (query as any).catch(onrejected)
     };
   }
 

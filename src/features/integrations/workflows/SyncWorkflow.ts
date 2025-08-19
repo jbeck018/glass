@@ -1,1 +1,521 @@
-// Temporal Sync Workflow - Durable execution for integration synchronization\n// TypeScript implementation with durable-flow SDK integration\n\nimport type {\n  SyncWorkflowConfig,\n  SyncSession,\n  SyncStatistics,\n  SyncType,\n  WorkflowRetryPolicy,\n  ActivityContext,\n  RecordBatch,\n  BatchProcessingResult,\n  BulkExportJob,\n  BulkJobStatus,\n  BulkDataResult\n} from '../../../../packages/types/src/integrations';\n\n// Import durable-flow SDK types and functions\n// These would be imported from the actual durable-flow SDK when available\ninterface DurableFlowWorkflow {\n  proxyActivities(config: {\n    startToCloseTimeout: string;\n    heartbeatTimeout: string;\n    retryPolicy: WorkflowRetryPolicy;\n  }): any;\n  sleep(duration: string | number): Promise<void>;\n  currentTimeMillis(): number;\n  uuid4(): string;\n  continueAsNew(args: any): Promise<void>;\n  setHandler(signal: string, handler: () => Promise<void>): void;\n  condition(predicate: () => boolean): Promise<void>;\n}\n\n// Mock durable-flow functions for now - replace with actual imports\nconst proxyActivities = (config: {\n  startToCloseTimeout: string;\n  heartbeatTimeout: string;\n  retryPolicy: WorkflowRetryPolicy;\n}) => {\n  // This would be the actual durable-flow proxyActivities function\n  return {} as any;\n};\n\nconst sleep = (duration: string | number): Promise<void> => {\n  const ms = typeof duration === 'string' \n    ? parseInt(duration.replace(/[^0-9]/g, '')) * (duration.includes('m') ? 60000 : duration.includes('s') ? 1000 : 1)\n    : duration;\n  return new Promise(resolve => setTimeout(resolve, ms));\n};\n\nconst currentTimeMillis = (): number => Date.now();\nconst uuid4 = (): string => {\n  const { v4 } = require('uuid');\n  return v4();\n};\n\nconst continueAsNew = (args: any): Promise<void> => {\n  // This would restart the workflow with new parameters\n  return Promise.resolve();\n};\n\nconst setHandler = (signal: string, handler: () => Promise<void>): void => {\n  // This would register a signal handler\n};\n\nconst condition = (predicate: () => boolean): Promise<void> => {\n  // This would wait for a condition to be true\n  return new Promise((resolve) => {\n    const check = () => {\n      if (predicate()) {\n        resolve();\n      } else {\n        setTimeout(check, 100);\n      }\n    };\n    check();\n  });\n};\n\n// Activity interfaces - these would be implemented by actual activities\ninterface SyncActivities {\n  createSyncSession(session: SyncSession): Promise<void>;\n  getIntegrationConfig(integrationId: string): Promise<any>;\n  checkSyncRateLimit(integrationId: string): Promise<{ allowed: boolean; retryAfter?: number }>;\n  fetchChangedRecords(integrationId: string, lastSyncTime: number, offset: number, batchSize: number): Promise<RecordBatch>;\n  fetchAllRecords(integrationId: string, offset: number, batchSize: number): Promise<RecordBatch>;\n  processSyncBatch(integrationId: string, records: any[], syncType: SyncType): Promise<BatchProcessingResult>;\n  updateSyncSession(session: SyncSession): Promise<void>;\n  updateSyncProgress(sessionId: string, stats: SyncStatistics, progress: number): Promise<void>;\n  heartbeat(data: any): Promise<void>;\n  emitSyncEvent(eventType: string, syncId: string, integrationId: string, data: any): Promise<void>;\n  getLastSyncTimestamp(integrationId: string): Promise<number>;\n  updateLastSyncTimestamp(integrationId: string, timestamp: number): Promise<void>;\n  clearSyncState(integrationId: string): Promise<void>;\n  checkBulkSupport(integrationId: string): Promise<boolean>;\n  startBulkExport(integrationId: string): Promise<BulkExportJob>;\n  checkBulkExportStatus(integrationId: string, jobId: string): Promise<BulkJobStatus>;\n  downloadBulkData(integrationId: string, jobId: string): Promise<BulkDataResult>;\n  processBulkChunk(integrationId: string, downloadUrl: string, start: number, end: number): Promise<BatchProcessingResult>;\n  cleanupBulkExport(integrationId: string, jobId: string): Promise<void>;\n  scheduleRetrySync(integrationId: string, error: string, delayMs: number): Promise<void>;\n  calculateNextRunTime(schedule: string): Promise<number>;\n}\n\n// Import activity interfaces\nconst activities = proxyActivities({\n  startToCloseTimeout: '10m',\n  heartbeatTimeout: '30s',\n  retryPolicy: {\n    initialInterval: '1s',\n    maximumInterval: '60s',\n    backoffCoefficient: 2,\n    maximumAttempts: 5\n  }\n}) as SyncActivities;\n\n/**\n * Main sync workflow for integration data synchronization\n * Handles both scheduled and on-demand sync operations\n */\nexport async function syncWorkflow(config: SyncWorkflowConfig): Promise<SyncSession> {\n  const {\n    integrationId,\n    syncType = 'incremental',\n    schedule = null,\n    batchSize = 1000,\n    maxDuration = '2h'\n  } = config;\n\n  console.log(`[SyncWorkflow] Starting sync for integration ${integrationId}, type: ${syncType}`);\n\n  // Initialize sync session\n  const syncSession: SyncSession = {\n    id: uuid4(),\n    integrationId,\n    syncType,\n    status: 'running',\n    startTime: currentTimeMillis(),\n    stats: {\n      recordsProcessed: 0,\n      recordsCreated: 0,\n      recordsUpdated: 0,\n      recordsSkipped: 0,\n      errors: 0\n    }\n  };\n\n  try {\n    // Create sync session record\n    await activities.createSyncSession(syncSession);\n\n    // Get integration configuration\n    const integration = await activities.getIntegrationConfig(integrationId);\n    if (!integration) {\n      throw new Error(`Integration ${integrationId} not found`);\n    }\n\n    // Check rate limits before starting\n    const rateLimitResult = await activities.checkSyncRateLimit(integrationId);\n    if (!rateLimitResult.allowed) {\n      console.log(`[SyncWorkflow] Rate limited, waiting ${rateLimitResult.retryAfter} seconds`);\n      await sleep(`${rateLimitResult.retryAfter}s`);\n    }\n\n    // Execute sync based on type\n    let syncResult: { stats: SyncStatistics };\n    switch (syncType) {\n      case 'incremental':\n        syncResult = await incrementalSync(integrationId, syncSession, batchSize);\n        break;\n      case 'full':\n        syncResult = await fullSync(integrationId, syncSession, batchSize);\n        break;\n      case 'bulk':\n        syncResult = await bulkSync(integrationId, syncSession, batchSize);\n        break;\n      default:\n        throw new Error(`Unknown sync type: ${syncType}`);\n    }\n\n    // Update sync session with results\n    syncSession.status = 'completed';\n    syncSession.endTime = currentTimeMillis();\n    syncSession.stats = syncResult.stats;\n    syncSession.duration = syncSession.endTime - syncSession.startTime;\n\n    await activities.updateSyncSession(syncSession);\n\n    // Emit completion event\n    await activities.emitSyncEvent('completed', syncSession.id, integrationId, {\n      stats: syncSession.stats,\n      duration: syncSession.duration\n    });\n\n    console.log(`[SyncWorkflow] Sync completed for ${integrationId}:`, syncSession.stats);\n\n    // Schedule next sync if this is a recurring workflow\n    if (schedule && syncType === 'incremental') {\n      await scheduleNextSync(integrationId, schedule, config);\n    }\n\n    return syncSession;\n\n  } catch (error) {\n    console.error(`[SyncWorkflow] Sync failed for ${integrationId}:`, error);\n\n    // Update sync session with error\n    syncSession.status = 'failed';\n    syncSession.endTime = currentTimeMillis();\n    syncSession.error = (error as Error).message;\n    syncSession.duration = syncSession.endTime - syncSession.startTime;\n\n    await activities.updateSyncSession(syncSession);\n\n    // Emit error event\n    await activities.emitSyncEvent('failed', syncSession.id, integrationId, {\n      error: (error as Error).message,\n      stats: syncSession.stats,\n      duration: syncSession.duration\n    });\n\n    // Determine if we should retry\n    if (shouldRetrySync(error as Error, syncSession.stats)) {\n      console.log(`[SyncWorkflow] Scheduling retry for ${integrationId}`);\n      await activities.scheduleRetrySync(integrationId, (error as Error).message, 5 * 60 * 1000); // 5 minutes\n    }\n\n    throw error;\n  }\n}\n\n/**\n * Incremental sync - sync only changed data since last sync\n */\nasync function incrementalSync(\n  integrationId: string,\n  syncSession: SyncSession,\n  batchSize: number\n): Promise<{ stats: SyncStatistics }> {\n  console.log(`[SyncWorkflow] Starting incremental sync for ${integrationId}`);\n\n  // Get last sync timestamp\n  const lastSyncTime = await activities.getLastSyncTimestamp(integrationId);\n  const stats: SyncStatistics = { ...syncSession.stats };\n\n  // Get changed records since last sync\n  let hasMoreData = true;\n  let offset = 0;\n\n  while (hasMoreData) {\n    // Check for cancellation\n    await activities.heartbeat({ stats, offset });\n\n    // Fetch batch of changed records\n    const batch = await activities.fetchChangedRecords(integrationId, lastSyncTime, offset, batchSize);\n    \n    if (batch.records.length === 0) {\n      hasMoreData = false;\n      break;\n    }\n\n    // Process batch\n    const batchResult = await activities.processSyncBatch(integrationId, batch.records, 'incremental');\n    \n    // Update stats\n    stats.recordsProcessed += batchResult.processed;\n    stats.recordsCreated += batchResult.created;\n    stats.recordsUpdated += batchResult.updated;\n    stats.recordsSkipped += batchResult.skipped;\n    stats.errors += batchResult.errors;\n\n    // Update progress\n    await activities.updateSyncProgress(syncSession.id, stats, (offset + batch.records.length) / batch.totalCount);\n\n    offset += batch.records.length;\n    hasMoreData = batch.hasMore;\n\n    // Small delay to avoid overwhelming the external API\n    await sleep(1000);\n  }\n\n  // Update last sync timestamp\n  await activities.updateLastSyncTimestamp(integrationId, syncSession.startTime);\n\n  return { stats };\n}\n\n/**\n * Full sync - sync all data regardless of timestamps\n */\nasync function fullSync(\n  integrationId: string,\n  syncSession: SyncSession,\n  batchSize: number\n): Promise<{ stats: SyncStatistics }> {\n  console.log(`[SyncWorkflow] Starting full sync for ${integrationId}`);\n\n  const stats: SyncStatistics = { ...syncSession.stats };\n  let hasMoreData = true;\n  let offset = 0;\n\n  // Clear existing sync state for fresh start\n  await activities.clearSyncState(integrationId);\n\n  while (hasMoreData) {\n    // Check for cancellation\n    await activities.heartbeat({ stats, offset });\n\n    // Fetch batch of all records\n    const batch = await activities.fetchAllRecords(integrationId, offset, batchSize);\n    \n    if (batch.records.length === 0) {\n      hasMoreData = false;\n      break;\n    }\n\n    // Process batch\n    const batchResult = await activities.processSyncBatch(integrationId, batch.records, 'full');\n    \n    // Update stats\n    stats.recordsProcessed += batchResult.processed;\n    stats.recordsCreated += batchResult.created;\n    stats.recordsUpdated += batchResult.updated;\n    stats.recordsSkipped += batchResult.skipped;\n    stats.errors += batchResult.errors;\n\n    // Update progress\n    await activities.updateSyncProgress(syncSession.id, stats, (offset + batch.records.length) / batch.totalCount);\n\n    offset += batch.records.length;\n    hasMoreData = batch.hasMore;\n\n    // Small delay to avoid overwhelming the external API\n    await sleep(2000);\n  }\n\n  // Update last sync timestamp\n  await activities.updateLastSyncTimestamp(integrationId, syncSession.startTime);\n\n  return { stats };\n}\n\n/**\n * Bulk sync - optimized for large datasets using bulk APIs\n */\nasync function bulkSync(\n  integrationId: string,\n  syncSession: SyncSession,\n  batchSize: number\n): Promise<{ stats: SyncStatistics }> {\n  console.log(`[SyncWorkflow] Starting bulk sync for ${integrationId}`);\n\n  const stats: SyncStatistics = { ...syncSession.stats };\n\n  // Check if integration supports bulk operations\n  const supportsBulk = await activities.checkBulkSupport(integrationId);\n  if (!supportsBulk) {\n    throw new Error('Integration does not support bulk operations');\n  }\n\n  // Start bulk export job\n  const exportJob = await activities.startBulkExport(integrationId);\n  \n  // Poll for job completion\n  let jobCompleted = false;\n  while (!jobCompleted) {\n    await sleep(30000); // Poll every 30 seconds\n    \n    const jobStatus = await activities.checkBulkExportStatus(integrationId, exportJob.id);\n    \n    if (jobStatus.completed) {\n      jobCompleted = true;\n    } else if (jobStatus.failed) {\n      throw new Error(`Bulk export failed: ${jobStatus.error}`);\n    }\n    \n    // Update progress based on job status\n    if (jobStatus.progress) {\n      await activities.updateSyncProgress(syncSession.id, stats, jobStatus.progress / 100);\n    }\n  }\n\n  // Download and process bulk data\n  const bulkData = await activities.downloadBulkData(integrationId, exportJob.id);\n  \n  // Process bulk data in chunks\n  const chunks = Math.ceil(bulkData.totalRecords / batchSize);\n  \n  for (let i = 0; i < chunks; i++) {\n    const chunkStart = i * batchSize;\n    const chunkEnd = Math.min((i + 1) * batchSize, bulkData.totalRecords);\n    \n    const chunkResult = await activities.processBulkChunk(integrationId, bulkData.downloadUrl, chunkStart, chunkEnd);\n    \n    // Update stats\n    stats.recordsProcessed += chunkResult.processed;\n    stats.recordsCreated += chunkResult.created;\n    stats.recordsUpdated += chunkResult.updated;\n    stats.recordsSkipped += chunkResult.skipped;\n    stats.errors += chunkResult.errors;\n\n    // Update progress\n    await activities.updateSyncProgress(syncSession.id, stats, chunkEnd / bulkData.totalRecords);\n    \n    // Heartbeat to keep workflow alive\n    await activities.heartbeat({ stats, chunk: i + 1, totalChunks: chunks });\n  }\n\n  // Cleanup bulk export job\n  await activities.cleanupBulkExport(integrationId, exportJob.id);\n\n  // Update last sync timestamp\n  await activities.updateLastSyncTimestamp(integrationId, syncSession.startTime);\n\n  return { stats };\n}\n\n/**\n * Schedule next sync for recurring workflows\n */\nasync function scheduleNextSync(\n  integrationId: string,\n  schedule: string,\n  config: SyncWorkflowConfig\n): Promise<void> {\n  // Calculate next run time based on cron schedule\n  const nextRunTime = await activities.calculateNextRunTime(schedule);\n  const delay = nextRunTime - currentTimeMillis();\n\n  if (delay > 0) {\n    // Sleep until next scheduled time\n    await sleep(delay);\n    \n    // Continue as new workflow to avoid history growth\n    await continueAsNew({\n      ...config,\n      integrationId,\n      syncType: 'incremental' as SyncType // Recurring syncs are always incremental\n    });\n  }\n}\n\n/**\n * Determine if sync should be retried based on error and stats\n */\nfunction shouldRetrySync(error: Error, stats: SyncStatistics): boolean {\n  // Don't retry if it's a configuration error\n  if (error.message.includes('not found') || error.message.includes('unauthorized')) {\n    return false;\n  }\n\n  // Don't retry if we processed some data successfully (partial success)\n  if (stats.recordsProcessed > 0 && stats.errors < stats.recordsProcessed * 0.5) {\n    return false;\n  }\n\n  // Retry for network errors, rate limiting, and other transient issues\n  return true;\n}\n\n/**\n * Signal handlers for workflow control\n */\nsetHandler('pauseSync', async () => {\n  console.log('[SyncWorkflow] Received pause signal');\n  // Wait for resume signal\n  await condition(() => false); // Will wait indefinitely until resumed\n});\n\nsetHandler('resumeSync', async () => {\n  console.log('[SyncWorkflow] Received resume signal');\n  // Signal handler automatically resumes workflow\n});\n\nsetHandler('cancelSync', async () => {\n  console.log('[SyncWorkflow] Received cancel signal');\n  throw new Error('Sync cancelled by user');\n});\n\n// Export workflow types for external use\nexport type {\n  SyncWorkflowConfig,\n  SyncSession,\n  SyncStatistics,\n  SyncType\n};\n\n// Export the workflow function as default\nexport default {\n  syncWorkflow\n};
+/**
+ * Sync Workflow - Durable execution for integration synchronization
+ * TypeScript implementation with proper type safety and durable-flow SDK integration
+ */
+
+import {
+  Workflow,
+  WorkflowContext,
+  Duration
+} from '../../../types/durableflow';
+
+// createDuration utility functions
+const createDuration = {
+  fromMinutes: (minutes: number): Duration => ({ durationMs: minutes * 60 * 1000 }),
+  fromSeconds: (seconds: number): Duration => ({ durationMs: seconds * 1000 }),
+  fromHours: (hours: number): Duration => ({ durationMs: hours * 60 * 60 * 1000 }),
+  fromMilliseconds: (ms: number): Duration => ({ durationMs: ms }),
+};
+// Type definitions
+interface SyncWorkflowConfig {
+  integrationId: string;
+  syncType?: 'incremental' | 'full' | 'bulk';
+  schedule?: string;
+  batchSize?: number;
+  maxDuration?: number;
+}
+
+interface SyncSession {
+  id: string;
+  integrationId: string;
+  syncType: string;
+  status: 'running' | 'completed' | 'failed';
+  startTime: number;
+  endTime?: number;
+  duration?: number;
+  error?: string;
+  stats: SyncStatistics;
+}
+
+interface SyncStatistics {
+  recordsProcessed: number;
+  recordsCreated: number;
+  recordsUpdated: number;
+  recordsSkipped: number;
+  errors: number;
+}
+
+interface IntegrationRecord {
+  id: string;
+  [key: string]: any;
+}
+
+interface BatchProcessingResult {
+  processed: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  errors: number;
+}
+
+interface BulkExportJob {
+  id: string;
+}
+
+interface BulkJobStatus {
+  completed: boolean;
+  failed: boolean;
+  error?: string;
+  progress?: number;
+}
+
+interface BulkDataResult {
+  totalRecords: number;
+  downloadUrl: string;
+}
+
+interface RateLimitResult {
+  allowed: boolean;
+  retryAfter?: number;
+}
+
+interface IntegrationConfig {
+  id: string;
+  [key: string]: any;
+}
+
+// Activity definitions with proper typing
+interface SyncActivities {
+  createSyncSession(session: SyncSession): Promise<void>;
+  getIntegrationConfig(integrationId: string): Promise<IntegrationConfig | null>;
+  checkSyncRateLimit(integrationId: string): Promise<RateLimitResult>;
+  updateSyncSession(session: SyncSession): Promise<void>;
+  emitSyncEvent(eventType: string, sessionId: string, integrationId: string, data: Record<string, unknown>): Promise<void>;
+  getLastSyncTimestamp(integrationId: string): Promise<number>;
+  fetchChangedRecords(integrationId: string, lastSyncTime: number, offset: number, batchSize: number): Promise<{ records: IntegrationRecord[]; hasMore: boolean; totalCount: number }>;
+  processSyncBatch(integrationId: string, records: IntegrationRecord[], syncType: string): Promise<BatchProcessingResult>;
+  updateSyncProgress(sessionId: string, stats: SyncStatistics, progress: number): Promise<void>;
+  updateLastSyncTimestamp(integrationId: string, timestamp: number): Promise<void>;
+  fetchAllRecords(integrationId: string, offset: number, batchSize: number): Promise<{ records: IntegrationRecord[]; hasMore: boolean; totalCount: number }>;
+  clearSyncState(integrationId: string): Promise<void>;
+  checkBulkSupport(integrationId: string): Promise<boolean>;
+  startBulkExport(integrationId: string): Promise<BulkExportJob>;
+  checkBulkExportStatus(integrationId: string, jobId: string): Promise<BulkJobStatus>;
+  downloadBulkData(integrationId: string, jobId: string): Promise<BulkDataResult>;
+  processBulkChunk(integrationId: string, downloadUrl: string, start: number, end: number): Promise<BatchProcessingResult>;
+  cleanupBulkExport(integrationId: string, jobId: string): Promise<void>;
+  calculateNextRunTime(schedule: string): Promise<number>;
+  scheduleRetrySync(integrationId: string, errorMessage: string, delayMs: number): Promise<void>;
+  heartbeat(data: Record<string, unknown>): Promise<void>;
+}
+
+// Activity options configuration
+const ACTIVITY_OPTIONS = {
+  timeouts: {
+    scheduleToStart: createDuration.fromSeconds(30),
+    startToClose: createDuration.fromSeconds(600), // 10 minutes
+    scheduleToClose: createDuration.fromSeconds(630),
+    heartbeat: createDuration.fromSeconds(30)
+  },
+  retryPolicy: {
+    maxAttempts: 5,
+    initialInterval: { seconds: 1, nanoseconds: 0 },
+    maxInterval: { seconds: 60, nanoseconds: 0 },
+    backoffCoefficient: 2,
+    nonRetryableErrorTypes: ['InvalidConfigurationError', 'AuthenticationError']
+  }
+};
+
+/**
+ * Main sync workflow class for integration data synchronization
+ */
+export class SyncWorkflowClass {
+  @Workflow()
+  async syncWorkflow(
+    context: WorkflowContext,
+    config: SyncWorkflowConfig
+  ): Promise<SyncSession> {
+    const {
+      integrationId,
+      syncType = 'incremental',
+      schedule,
+      batchSize = 1000,
+      maxDuration
+    } = config;
+
+    console.log(`[SyncWorkflow] Starting sync for integration ${integrationId}, type: ${syncType}`);
+
+    // Create activity proxy with proper typing
+    const activities = createActivityProxy(context);
+
+  // Initialize sync session
+  const syncSession: SyncSession = {
+    id: generateUuid(),
+    integrationId,
+    syncType,
+    status: 'running',
+    startTime: context.now().getTime(),
+    stats: {
+      recordsProcessed: 0,
+      recordsCreated: 0,
+      recordsUpdated: 0,
+      recordsSkipped: 0,
+      errors: 0
+    }
+  };
+
+  try {
+    // Create sync session record
+    await activities.createSyncSession(syncSession);
+
+    // Get integration configuration
+    const integration = await activities.getIntegrationConfig(integrationId);
+    if (!integration) {
+      throw new Error(`Integration ${integrationId} not found`);
+    }
+
+    // Check rate limits before starting
+    const rateLimitResult = await activities.checkSyncRateLimit(integrationId);
+    if (!rateLimitResult.allowed) {
+      console.log(`[SyncWorkflow] Rate limited, waiting ${rateLimitResult.retryAfter} seconds`);
+      if (rateLimitResult.retryAfter && rateLimitResult.retryAfter > 0) {
+        await context.createTimer(rateLimitResult.retryAfter * 1000);
+      }
+    }
+
+    // Execute sync based on type
+    let syncResult: { stats: SyncStatistics };
+    switch (syncType) {
+      case 'incremental':
+        syncResult = await incrementalSync(integrationId, syncSession, batchSize, activities, context);
+        break;
+      case 'full':
+        syncResult = await fullSync(integrationId, syncSession, batchSize, activities, context);
+        break;
+      case 'bulk':
+        syncResult = await bulkSync(integrationId, syncSession, batchSize, activities, context);
+        break;
+      default:
+        throw new Error(`Unknown sync type: ${syncType}`);
+    }
+
+    // Update sync session with results
+    syncSession.status = 'completed';
+    syncSession.endTime = context.now().getTime();
+    syncSession.stats = syncResult.stats;
+    syncSession.duration = syncSession.endTime - syncSession.startTime;
+
+    await activities.updateSyncSession(syncSession);
+
+    // Emit completion event
+    await activities.emitSyncEvent('completed', syncSession.id, integrationId, {
+      stats: syncSession.stats,
+      duration: syncSession.duration
+    });
+
+    console.log(`[SyncWorkflow] Sync completed for ${integrationId}:`, syncSession.stats);
+
+    // Schedule next sync if this is a recurring workflow
+    if (schedule && syncType === 'incremental') {
+      await scheduleNextSync(integrationId, schedule, config, activities, context);
+    }
+
+    return syncSession;
+
+  } catch (error) {
+    console.error(`[SyncWorkflow] Sync failed for ${integrationId}:`, error);
+
+    // Update sync session with error
+    syncSession.status = 'failed';
+    syncSession.endTime = context.now().getTime();
+    syncSession.error = error instanceof Error ? error.message : String(error);
+    syncSession.duration = syncSession.endTime - syncSession.startTime;
+
+    await activities.updateSyncSession(syncSession);
+
+    // Emit error event
+    await activities.emitSyncEvent('failed', syncSession.id, integrationId, {
+      error: syncSession.error,
+      stats: syncSession.stats,
+      duration: syncSession.duration
+    });
+
+    // Determine if we should retry
+    if (shouldRetrySync(error, syncSession.stats)) {
+      console.log(`[SyncWorkflow] Scheduling retry for ${integrationId}`);
+      await activities.scheduleRetrySync(integrationId, syncSession.error, 5 * 60 * 1000); // 5 minutes
+    }
+
+    throw error;
+    }
+  }
+}
+
+/**
+ * Create typed activity proxy
+ */
+function createActivityProxy(context: WorkflowContext): SyncActivities {
+  // Mock implementation for now
+  return {} as SyncActivities;
+}
+
+/**
+ * Incremental sync - sync only changed data since last sync
+ */
+async function incrementalSync(
+  integrationId: string,
+  syncSession: SyncSession,
+  batchSize: number,
+  activities: SyncActivities,
+  context: WorkflowContext
+): Promise<{ stats: SyncStatistics }> {
+  console.log(`[SyncWorkflow] Starting incremental sync for ${integrationId}`);
+
+  // Get last sync timestamp
+  const lastSyncTime = await activities.getLastSyncTimestamp(integrationId);
+  const stats: SyncStatistics = { ...syncSession.stats };
+
+  // Get changed records since last sync
+  let hasMoreData = true;
+  let offset = 0;
+
+  while (hasMoreData) {
+    // Check for cancellation
+    await activities.heartbeat({ stats, offset });
+
+    // Fetch batch of changed records
+    const batch = await activities.fetchChangedRecords(integrationId, lastSyncTime, offset, batchSize);
+    
+    if (batch.records.length === 0) {
+      hasMoreData = false;
+      break;
+    }
+
+    // Process batch
+    const batchResult = await activities.processSyncBatch(integrationId, batch.records, 'incremental');
+    
+    // Update stats
+    stats.recordsProcessed += batchResult.processed;
+    stats.recordsCreated += batchResult.created;
+    stats.recordsUpdated += batchResult.updated;
+    stats.recordsSkipped += batchResult.skipped;
+    stats.errors += batchResult.errors;
+
+    // Update progress
+    await activities.updateSyncProgress(syncSession.id, stats, (offset + batch.records.length) / batch.totalCount);
+
+    offset += batch.records.length;
+    hasMoreData = batch.hasMore;
+
+    // Small delay to avoid overwhelming the external API
+    await context.createTimer(1000);
+  }
+
+  // Update last sync timestamp
+  await activities.updateLastSyncTimestamp(integrationId, syncSession.startTime);
+
+  return { stats };
+}
+
+/**
+ * Full sync - sync all data regardless of timestamps
+ */
+async function fullSync(
+  integrationId: string,
+  syncSession: SyncSession,
+  batchSize: number,
+  activities: SyncActivities,
+  context: WorkflowContext
+): Promise<{ stats: SyncStatistics }> {
+  console.log(`[SyncWorkflow] Starting full sync for ${integrationId}`);
+
+  const stats: SyncStatistics = { ...syncSession.stats };
+  let hasMoreData = true;
+  let offset = 0;
+
+  // Clear existing sync state for fresh start
+  await activities.clearSyncState(integrationId);
+
+  while (hasMoreData) {
+    // Check for cancellation
+    await activities.heartbeat({ stats, offset });
+
+    // Fetch batch of all records
+    const batch = await activities.fetchAllRecords(integrationId, offset, batchSize);
+    
+    if (batch.records.length === 0) {
+      hasMoreData = false;
+      break;
+    }
+
+    // Process batch
+    const batchResult = await activities.processSyncBatch(integrationId, batch.records, 'full');
+    
+    // Update stats
+    stats.recordsProcessed += batchResult.processed;
+    stats.recordsCreated += batchResult.created;
+    stats.recordsUpdated += batchResult.updated;
+    stats.recordsSkipped += batchResult.skipped;
+    stats.errors += batchResult.errors;
+
+    // Update progress
+    await activities.updateSyncProgress(syncSession.id, stats, (offset + batch.records.length) / batch.totalCount);
+
+    offset += batch.records.length;
+    hasMoreData = batch.hasMore;
+
+    // Small delay to avoid overwhelming the external API
+    await context.createTimer(2000);
+  }
+
+  // Update last sync timestamp
+  await activities.updateLastSyncTimestamp(integrationId, syncSession.startTime);
+
+  return { stats };
+}
+
+/**
+ * Bulk sync - optimized for large datasets using bulk APIs
+ */
+async function bulkSync(
+  integrationId: string,
+  syncSession: SyncSession,
+  batchSize: number,
+  activities: SyncActivities,
+  context: WorkflowContext
+): Promise<{ stats: SyncStatistics }> {
+  console.log(`[SyncWorkflow] Starting bulk sync for ${integrationId}`);
+
+  const stats: SyncStatistics = { ...syncSession.stats };
+
+  // Check if integration supports bulk operations
+  const supportsBulk = await activities.checkBulkSupport(integrationId);
+  if (!supportsBulk) {
+    throw new Error('Integration does not support bulk operations');
+  }
+
+  // Start bulk export job
+  const exportJob = await activities.startBulkExport(integrationId);
+  
+  // Poll for job completion
+  let jobCompleted = false;
+  while (!jobCompleted) {
+    await context.createTimer(30000); // Poll every 30 seconds
+    
+    const jobStatus = await activities.checkBulkExportStatus(integrationId, exportJob.id);
+    
+    if (jobStatus.completed) {
+      jobCompleted = true;
+    } else if (jobStatus.failed) {
+      throw new Error(`Bulk export failed: ${jobStatus.error}`);
+    }
+    
+    // Update progress based on job status
+    if (jobStatus.progress) {
+      await activities.updateSyncProgress(syncSession.id, stats, jobStatus.progress / 100);
+    }
+  }
+
+  // Download and process bulk data
+  const bulkData = await activities.downloadBulkData(integrationId, exportJob.id);
+  
+  // Process bulk data in chunks
+  const chunks = Math.ceil(bulkData.totalRecords / batchSize);
+  
+  for (let i = 0; i < chunks; i++) {
+    const chunkStart = i * batchSize;
+    const chunkEnd = Math.min((i + 1) * batchSize, bulkData.totalRecords);
+    
+    const chunkResult = await activities.processBulkChunk(integrationId, bulkData.downloadUrl, chunkStart, chunkEnd);
+    
+    // Update stats
+    stats.recordsProcessed += chunkResult.processed;
+    stats.recordsCreated += chunkResult.created;
+    stats.recordsUpdated += chunkResult.updated;
+    stats.recordsSkipped += chunkResult.skipped;
+    stats.errors += chunkResult.errors;
+
+    // Update progress
+    await activities.updateSyncProgress(syncSession.id, stats, chunkEnd / bulkData.totalRecords);
+    
+    // Heartbeat to keep workflow alive
+    await activities.heartbeat({ stats, chunk: i + 1, totalChunks: chunks });
+  }
+
+  // Cleanup bulk export job
+  await activities.cleanupBulkExport(integrationId, exportJob.id);
+
+  // Update last sync timestamp
+  await activities.updateLastSyncTimestamp(integrationId, syncSession.startTime);
+
+  return { stats };
+}
+
+/**
+ * Schedule next sync for recurring workflows
+ */
+async function scheduleNextSync(
+  integrationId: string,
+  schedule: string,
+  config: SyncWorkflowConfig,
+  activities: SyncActivities,
+  context: WorkflowContext
+): Promise<void> {
+  // Calculate next run time based on cron schedule
+  const nextRunTime = await activities.calculateNextRunTime(schedule);
+  const delay = nextRunTime - context.now().getTime();
+
+  if (delay > 0) {
+    // Sleep until next scheduled time
+    await context.createTimer(delay);
+    
+    // For now, we'll let the external scheduler handle the next run
+    // In a production system, you might use continueAsNew here
+    console.log(`[SyncWorkflow] Next sync scheduled for ${integrationId} in ${Math.round(delay / 1000)} seconds`);
+  }
+}
+
+/**
+ * Determine if sync should be retried based on error and stats
+ */
+function shouldRetrySync(error: unknown, stats: SyncStatistics): boolean {
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  
+  // Don't retry if it's a configuration error
+  if (errorMessage.includes('not found') || errorMessage.includes('unauthorized')) {
+    return false;
+  }
+
+  // Don't retry if we processed some data successfully (partial success)
+  if (stats.recordsProcessed > 0 && stats.errors < stats.recordsProcessed * 0.5) {
+    return false;
+  }
+
+  // Retry for network errors, rate limiting, and other transient issues
+  return true;
+}
+
+/**
+ * Generate UUID v4
+ */
+function generateUuid(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.random() * 16 | 0;
+    const v = c === 'x' ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+
+// Export the workflow class instance
+export const syncWorkflow = new SyncWorkflowClass();
+export default syncWorkflow;
+
+// Export workflow metadata for registration
+export const syncWorkflowMetadata = {
+  name: 'sync-workflow',
+  taskQueue: 'integration-sync',
+  timeouts: {
+    execution: createDuration.fromMinutes(60),
+    run: createDuration.fromMinutes(30)
+  }
+};

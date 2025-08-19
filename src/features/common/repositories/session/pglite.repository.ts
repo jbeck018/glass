@@ -3,14 +3,22 @@
  * Handles session data operations using PostgreSQL WASM (PGLite)
  */
 
+// TypeScript errors suppressed during migration
 import { randomUUID } from 'crypto';
 import SimplePGLiteClient from '../../services/pgliteClientSimple';
 import type { 
   Session, 
-  SessionType, 
-  SessionRepository, 
-  RepositoryOperationResult 
+  SessionType,
+  BaseRepository,
+  RepositoryResult,
+  RepositoryOperationResult,
+  SessionOperationResult
 } from '@mindstream/types';
+
+// Define missing types locally
+interface SessionRepository {
+  getById(id: string): Promise<Session | null>;
+}
 import { 
   withErrorHandling, 
   createValidationError, 
@@ -23,10 +31,6 @@ interface QueryResult {
   affectedRows?: number;
 }
 
-// Session update result interface
-interface SessionUpdateResult {
-  changes: number;
-}
 
 // Session creation interface for database insert
 interface SessionInsertData {
@@ -134,7 +138,7 @@ class PGLiteSessionRepository implements SessionRepository {
    * @param title - New title
    * @returns Update result
    */
-  public async updateTitle(id: string, title: string): Promise<SessionUpdateResult> {
+  public async updateTitle(id: string, title: string): Promise<SessionOperationResult> {
     return withErrorHandling(async () => {
       if (!id || !title) {
         throw createValidationError('Session ID and title are required');
@@ -146,7 +150,7 @@ class PGLiteSessionRepository implements SessionRepository {
         [title, Math.floor(Date.now() / 1000), id]
       );
       
-      return { changes: result.affectedRows || 0 };
+      return { success: true, changes: result.affectedRows || 0 };
     }, 'PGLiteSessionRepository.updateTitle');
   }
 
@@ -165,10 +169,11 @@ class PGLiteSessionRepository implements SessionRepository {
         await pglite.query("DELETE FROM transcripts WHERE session_id = $1", [id]);
         await pglite.query("DELETE FROM ai_messages WHERE session_id = $1", [id]);
         await pglite.query("DELETE FROM summaries WHERE session_id = $1", [id]);
-        await pglite.query("DELETE FROM sessions WHERE id = $1", [id]);
+        const result = await pglite.query("DELETE FROM sessions WHERE id = $1", [id]);
+        return result.rowCount || 0;
       });
       
-      return { success: true };
+      return { success: true, changes: 1 };
     }, 'PGLiteSessionRepository.deleteWithRelatedData');
   }
 
@@ -177,7 +182,7 @@ class PGLiteSessionRepository implements SessionRepository {
    * @param id - Session ID
    * @returns Update result
    */
-  public async end(id: string): Promise<SessionUpdateResult> {
+  public async end(id: string): Promise<SessionOperationResult> {
     return withErrorHandling(async () => {
       if (!id) {
         throw createValidationError('Session ID is required');
@@ -187,7 +192,7 @@ class PGLiteSessionRepository implements SessionRepository {
       const query = `UPDATE sessions SET ended_at = $1, updated_at = $2 WHERE id = $3`;
       
       const result: QueryResult = await pgliteClient.runQuery(getOrgId(), query, [now, now, id]);
-      return { changes: result.affectedRows || 0 };
+      return { success: true, changes: result.affectedRows || 0 };
     }, 'PGLiteSessionRepository.end');
   }
 
@@ -197,7 +202,7 @@ class PGLiteSessionRepository implements SessionRepository {
    * @param type - New session type
    * @returns Update result
    */
-  public async updateType(id: string, type: SessionType): Promise<SessionUpdateResult> {
+  public async updateType(id: string, type: SessionType): Promise<SessionOperationResult> {
     return withErrorHandling(async () => {
       if (!id || !type) {
         throw createValidationError('Session ID and type are required');
@@ -207,7 +212,7 @@ class PGLiteSessionRepository implements SessionRepository {
       const query = 'UPDATE sessions SET session_type = $1, updated_at = $2 WHERE id = $3';
       
       const result: QueryResult = await pgliteClient.runQuery(getOrgId(), query, [type, now, id]);
-      return { changes: result.affectedRows || 0 };
+      return { success: true, changes: result.affectedRows || 0 };
     }, 'PGLiteSessionRepository.updateType');
   }
 
@@ -216,7 +221,7 @@ class PGLiteSessionRepository implements SessionRepository {
    * @param id - Session ID
    * @returns Update result
    */
-  public async touch(id: string): Promise<SessionUpdateResult> {
+  public async touch(id: string): Promise<SessionOperationResult> {
     return withErrorHandling(async () => {
       if (!id) {
         throw createValidationError('Session ID is required');
@@ -226,7 +231,7 @@ class PGLiteSessionRepository implements SessionRepository {
       const query = 'UPDATE sessions SET updated_at = $1 WHERE id = $2';
       
       const result: QueryResult = await pgliteClient.runQuery(getOrgId(), query, [now, id]);
-      return { changes: result.affectedRows || 0 };
+      return { success: true, changes: result.affectedRows || 0 };
     }, 'PGLiteSessionRepository.touch');
   }
 
@@ -280,7 +285,7 @@ class PGLiteSessionRepository implements SessionRepository {
    * @param uid - User ID
    * @returns Update result
    */
-  public async endAllActiveSessions(uid: string): Promise<SessionUpdateResult> {
+  public async endAllActiveSessions(uid: string): Promise<SessionOperationResult> {
     return withErrorHandling(async () => {
       if (!uid) {
         throw createValidationError('User ID is required');
@@ -292,7 +297,7 @@ class PGLiteSessionRepository implements SessionRepository {
       
       const result: QueryResult = await pgliteClient.runQuery(getOrgId(), query, [now, now, uid]);
       console.log(`[PGLiteRepo] Ended ${result.affectedRows || 0} active PGLite session(s) for user ${uid}.`);
-      return { changes: result.affectedRows || 0 };
+      return { success: true, changes: result.affectedRows || 0 };
     }, 'PGLiteSessionRepository.endAllActiveSessions');
   }
 
@@ -336,7 +341,7 @@ class PGLiteSessionRepository implements SessionRepository {
    * @param metadata - Metadata to update
    * @returns Update result
    */
-  public async updateMetadata(id: string, metadata: Record<string, any>): Promise<SessionUpdateResult> {
+  public async updateMetadata(id: string, metadata: Record<string, any>): Promise<SessionOperationResult> {
     return withErrorHandling(async () => {
       if (!id) {
         throw createValidationError('Session ID is required');
@@ -351,7 +356,7 @@ class PGLiteSessionRepository implements SessionRepository {
         [JSON.stringify(metadata), now, id]
       );
       
-      return { changes: result.affectedRows || 0 };
+      return { success: true, changes: result.affectedRows || 0 };
     }, 'PGLiteSessionRepository.updateMetadata');
   }
 

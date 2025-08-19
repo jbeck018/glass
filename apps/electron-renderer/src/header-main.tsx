@@ -1,9 +1,13 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ErrorBoundary } from 'react-error-boundary';
-import { HeaderController } from './components/HeaderController';
 import './styles/globals.css';
+
+// Lazy load HeaderController to reduce initial bundle size
+const HeaderController = lazy(() => 
+  import('./components/HeaderController').then(module => ({ default: module.HeaderController }))
+);
 
 // Create a query client optimized for header window
 const queryClient = new QueryClient({
@@ -13,8 +17,8 @@ const queryClient = new QueryClient({
       refetchOnReconnect: false,
       staleTime: 5 * 60 * 1000, // 5 minutes
       gcTime: 10 * 60 * 1000, // 10 minutes
-      retry: (failureCount, error) => {
-        if (error instanceof Error && error.message.includes('permission')) {
+      retry: (failureCount, _error) => {
+        if (_error instanceof Error && _error.message.includes('permission')) {
           return false;
         }
         return failureCount < 2; // Fewer retries for header
@@ -27,7 +31,7 @@ const queryClient = new QueryClient({
 });
 
 // Simplified error boundary for header
-function HeaderErrorFallback({ error, resetErrorBoundary }: { error: Error; resetErrorBoundary: () => void }) {
+function HeaderErrorFallback({ error: _error, resetErrorBoundary }: { error: Error; resetErrorBoundary: () => void }) {
   return (
     <div className="flex items-center justify-center h-full w-full glass-bg">
       <div className="text-center p-4">
@@ -43,6 +47,15 @@ function HeaderErrorFallback({ error, resetErrorBoundary }: { error: Error; rese
   );
 }
 
+// Minimal loading component for header
+function HeaderLoading() {
+  return (
+    <div className="flex items-center justify-center h-full w-full glass-bg">
+      <div className="animate-pulse h-6 w-32 bg-white/20 rounded"></div>
+    </div>
+  );
+}
+
 // Header app component
 function HeaderApp() {
   return (
@@ -53,7 +66,9 @@ function HeaderApp() {
       }}
     >
       <QueryClientProvider client={queryClient}>
-        <HeaderController />
+        <Suspense fallback={<HeaderLoading />}>
+          <HeaderController />
+        </Suspense>
       </QueryClientProvider>
     </ErrorBoundary>
   );

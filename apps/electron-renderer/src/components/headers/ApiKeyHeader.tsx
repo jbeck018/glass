@@ -5,7 +5,7 @@ import { ArrowLeft, Eye, EyeOff, Save } from 'lucide-react';
 
 interface ApiKeyHeaderProps {
   onBack: () => void;
-  onStateUpdate: (userState: any) => void;
+  onStateUpdate: (userState: { configured: boolean }) => void;
   isLoading?: boolean;
   errorMessage?: string | null;
   onErrorChange: (error: string | null) => void;
@@ -21,7 +21,7 @@ export function ApiKeyHeader({
   errorMessage,
   onErrorChange,
   onLoadingChange,
-  onRequestResize,
+  _onRequestResize,
   className,
 }: ApiKeyHeaderProps) {
   const [showKeys, setShowKeys] = useState(false);
@@ -48,7 +48,8 @@ export function ApiKeyHeader({
       
       // Simulate successful state update
       onStateUpdate({ configured: true });
-    } catch (error) {
+    } catch (_error) {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       onErrorChange('Failed to save API keys. Please try again.');
     } finally {
       onLoadingChange(false);

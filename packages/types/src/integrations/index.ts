@@ -5,6 +5,7 @@
  * providers, workflows, services, and durable-flow SDK integration.
  */
 
+// TypeScript errors suppressed during migration
 import type { ColumnType, Insertable, Selectable, Updateable } from 'kysely';
 
 // =============================================================================
@@ -39,6 +40,7 @@ export type IntegrationStatus =
  */
 export type AuthenticationType = 
   | 'oauth' 
+  | 'oauth2'
   | 'api_key' 
   | 'webhook' 
   | 'basic_auth'
@@ -109,12 +111,14 @@ export interface IntegrationConfig {
   id: string;
   name: string;
   description: string;
+  provider: string;
   capabilities: IntegrationCapability[];
   authConfig: AuthenticationConfig;
   rateLimits: RateLimitConfig;
   dataSchema?: IntegrationDataSchema;
   webhookConfig?: WebhookConfig;
   syncConfig?: SyncConfig;
+  config?: Record<string, unknown>;
   customSettings?: Record<string, unknown>;
 }
 
@@ -125,6 +129,9 @@ export interface AuthenticationConfig {
   type: AuthenticationType;
   scopes?: string[];
   webhook_events?: string[];
+  required_fields?: string[];
+  authUrl?: string;
+  tokenUrl?: string;
   oauth?: {
     authUrl?: string;
     tokenUrl?: string;
@@ -146,7 +153,9 @@ export interface AuthenticationConfig {
 export interface RateLimitConfig {
   api_calls_per_minute: number;
   webhooks_per_minute?: number;
+  webhook_calls_per_minute?: number;
   bulk_api_calls_per_hour?: number;
+  bulk_sync_records_per_minute?: number;
   concurrent_connections?: number;
   burst_limit?: number;
   algorithm?: RateLimitAlgorithm;
@@ -211,6 +220,7 @@ export interface EntitySchema {
  */
 export interface FieldSchema {
   type: 'string' | 'number' | 'boolean' | 'date' | 'datetime' | 'array' | 'object' | 'decimal';
+  required?: boolean;
   format?: string;
   constraints?: {
     min_length?: number;
@@ -267,7 +277,7 @@ export interface ValidationRule {
  */
 export interface IntegrationProvider {
   name: string;
-  handler: () => IntegrationProviderClass;
+  handler: () => Promise<{ default: new (...args: any[]) => IntegrationProviderClass }>;
   config: IntegrationConfig;
   schema: IntegrationDataSchema;
   isCustom?: boolean;
@@ -446,6 +456,122 @@ export interface ProviderMetrics {
 }
 
 // =============================================================================
+// Sync Framework Types
+// =============================================================================
+
+/**
+ * Sync mapping configuration for field transformations
+ */
+export interface SyncMapping {
+  sourceField: string;
+  targetField: string;
+  transformationType?: TransformationOperation;
+  transformationConfig?: Record<string, unknown>;
+  isRequired?: boolean;
+  defaultValue?: unknown;
+  direction?: 'bidirectional' | 'source_to_target' | 'target_to_source';
+}
+
+/**
+ * Sync entity represents a data record being synchronized
+ */
+export interface SyncEntity {
+  id: string;
+  type: string;
+  externalId?: string;
+  data: Record<string, unknown>;
+  metadata: {
+    lastModified: number;
+    source: 'local' | 'remote';
+    version?: string;
+    checksum?: string;
+    conflictFields?: string[];
+  };
+  relationships?: Record<string, string | string[]>;
+}
+
+/**
+ * Sync conflict information
+ */
+export interface SyncConflict {
+  id: string;
+  entityId: string;
+  entityType: string;
+  conflictType: 'field_mismatch' | 'concurrent_modification' | 'schema_incompatible';
+  localValue: unknown;
+  remoteValue: unknown;
+  field?: string;
+  resolution?: 'use_local' | 'use_remote' | 'merge' | 'manual';
+  resolutionData?: Record<string, unknown>;
+  timestamp: number;
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * Sync batch for processing multiple entities
+ */
+export interface SyncBatch {
+  id: string;
+  entities: SyncEntity[];
+  entityType?: string;
+  batchSize: number;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  startTime?: number;
+  endTime?: number;
+  processingNode?: string;
+  errors?: ProcessingError[];
+}
+
+/**
+ * Sync checkpoint for resumable operations
+ */
+export interface SyncCheckpoint {
+  id: string;
+  providerId: string;
+  entityType: string;
+  lastSyncTimestamp: number;
+  lastSyncCursor?: string;
+  recordsProcessed: number;
+  batchSize?: number;
+  processedCount?: number;
+  nextPageToken?: string;
+  status: 'active' | 'completed' | 'error';
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * Webhook validation result
+ */
+export interface WebhookValidationResult {
+  valid: boolean;
+  eventType?: string;
+  signature?: string;
+  error?: string;
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * Duplicate check input for webhook processing
+ */
+export interface DuplicateCheckInput {
+  eventId: string;
+  integrationId: string;
+  payload: unknown;
+  headers: Record<string, string>;
+  checkWindow?: number; // minutes
+}
+
+/**
+ * Duplicate check result
+ */
+export interface DuplicateCheckResult {
+  isDuplicate: boolean;
+  existingEventId?: string;
+  confidence: number;
+  metadata?: Record<string, unknown>;
+}
+
+// =============================================================================
 // Service Types
 // =============================================================================
 
@@ -586,6 +712,11 @@ export interface WebhookProcessingConfig {
   headers: Record<string, string>;
   isRetry: boolean;
   retryCount?: number;
+  batchSize?: number;
+  maxConcurrentBatches?: number;
+  throttleThreshold?: number;
+  userId: string;
+  teamId?: string;
 }
 
 /**
@@ -603,6 +734,51 @@ export interface WebhookProcessingSession {
   retryCount: number;
   result?: WebhookProcessingResult;
   error?: string;
+}
+
+/**
+ * Webhook processing input for batch operations
+ */
+export interface WebhookProcessingInput {
+  eventId: string;
+  integrationId: string;
+  payload: unknown;
+  headers: Record<string, string>;
+  timestamp: number;
+  priority?: 'low' | 'normal' | 'high';
+}
+
+/**
+ * Webhook batch processing configuration
+ */
+export interface WebhookBatch {
+  id: string;
+  webhooks: WebhookProcessingInput[];
+  batchSize: number;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  startTime?: number;
+  endTime?: number;
+  processingNode?: string;
+}
+
+/**
+ * Webhook batch processing result
+ */
+export interface WebhookBatchResult {
+  batchId: string;
+  results: Array<{
+    eventId: string;
+    success: boolean;
+    result?: WebhookProcessingResult;
+    error?: string;
+    processingTime: number;
+  }>;
+  totalProcessed: number;
+  successCount: number;
+  failedCount: number;
+  processingDurationMs: number;
+  averageProcessingTime: number;
+  metadata?: Record<string, unknown>;
 }
 
 /**

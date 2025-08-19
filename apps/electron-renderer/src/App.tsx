@@ -1,20 +1,39 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, Suspense, lazy } from 'react';
 import { useSnapshot } from 'valtio';
 import { appState, appActions } from './store/appState';
 import { collaborationState } from './store/collaborationState';
-import { useCurrentUser, useUserStateListener } from './hooks/useIPC';
-import { HeaderController } from './components/HeaderController';
-import { MainPanel } from './components/MainPanel';
-import { TeamPanel } from './components/TeamPanel';
+import { useUserStateListener } from './hooks/useIPC';
 import { cn } from './lib/utils';
+
+// Lazy load heavy components to reduce initial bundle size
+const MainPanel = lazy(() => 
+  import('./components/MainPanel').then(module => ({ default: module.MainPanel }))
+);
+const TeamPanel = lazy(() => 
+  import('./components/TeamPanel').then(module => ({ default: module.TeamPanel }))
+);
 
 interface MindStreamAppProps {
   className?: string;
 }
 
+// Loading component for panels
+function PanelLoading() {
+  return (
+    <div className="flex items-center justify-center h-full w-full">
+      <div className="glass-panel p-4">
+        <div className="animate-pulse flex space-x-4">
+          <div className="h-4 bg-white/20 rounded w-24"></div>
+          <div className="h-4 bg-white/20 rounded w-32"></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MindStreamApp({ className }: MindStreamAppProps) {
   const appSnap = useSnapshot(appState);
-  const collaborationSnap = useSnapshot(collaborationState);
+  const _collaborationSnap = useSnapshot(collaborationState);
   
   // Listen for user state changes from the main process
   useUserStateListener((user) => {
@@ -27,7 +46,7 @@ export function MindStreamApp({ className }: MindStreamAppProps) {
     const urlParams = new URLSearchParams(window.location.search);
     const view = urlParams.get('view');
     if (view && view !== appSnap.currentView) {
-      appActions.setCurrentView(view as any);
+      appActions.setCurrentView(view as 'main' | 'team' | 'settings');
     }
   }, []);
 
@@ -103,29 +122,33 @@ export function MindStreamApp({ className }: MindStreamAppProps) {
       {/* Team Sidebar */}
       {appSnap.teamMode && appSnap.currentTeam && (
         <div className={teamSidebarClasses}>
-          <TeamPanel
-            currentTeam={appSnap.currentTeam}
-            currentView={appSnap.currentView}
-            onToggleSidebar={() => appActions.toggleTeamSidebar()}
-            collapsed={appSnap.teamSidebarCollapsed}
-          />
+          <Suspense fallback={<PanelLoading />}>
+            <TeamPanel
+              currentTeam={appSnap.currentTeam}
+              currentView={appSnap.currentView}
+              onToggleSidebar={() => appActions.toggleTeamSidebar()}
+              collapsed={appSnap.teamSidebarCollapsed}
+            />
+          </Suspense>
         </div>
       )}
 
       {/* Main Content Area */}
       <div className={mainContentClasses}>
-        <MainPanel
-          currentView={appSnap.currentView}
-          currentResponseIndex={appSnap.currentResponseIndex}
-          selectedProfile={appSnap.selectedProfile}
-          selectedLanguage={appSnap.selectedLanguage}
-          structuredData={appSnap.structuredData}
-          teamMode={appSnap.teamMode}
-          currentTeam={appSnap.currentTeam}
-          onResponseIndexChanged={(index) => appActions.setCurrentResponseIndex(index)}
-          onProfileChange={(profile) => appActions.setSelectedProfile(profile)}
-          onLanguageChange={(language) => appActions.setSelectedLanguage(language)}
-        />
+        <Suspense fallback={<PanelLoading />}>
+          <MainPanel
+            currentView={appSnap.currentView}
+            currentResponseIndex={appSnap.currentResponseIndex}
+            selectedProfile={appSnap.selectedProfile}
+            selectedLanguage={appSnap.selectedLanguage}
+            structuredData={appSnap.structuredData}
+            teamMode={appSnap.teamMode}
+            currentTeam={appSnap.currentTeam}
+            onResponseIndexChanged={(index) => appActions.setCurrentResponseIndex(index)}
+            onProfileChange={(profile) => appActions.setSelectedProfile(profile)}
+            onLanguageChange={(language) => appActions.setSelectedLanguage(language)}
+          />
+        </Suspense>
       </div>
     </div>
   );
@@ -137,7 +160,7 @@ function TeamCreationWizard({
   onTeamCreated, 
   onCreationCancelled 
 }: { 
-  onTeamCreated: (team: any) => void;
+  onTeamCreated: (team: { id: string; name: string }) => void;
   onCreationCancelled: () => void;
 }) {
   return (

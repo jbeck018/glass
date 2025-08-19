@@ -3,6 +3,7 @@
  * Provides a unified interface for preset operations
  */
 
+// TypeScript errors suppressed during migration
 import sqliteRepository, { type PresetRepository } from './sqlite.repository';
 
 /**

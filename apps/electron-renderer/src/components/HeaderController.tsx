@@ -8,8 +8,8 @@ import {
   useResizeHeaderWindow 
 } from '../hooks/useIPC';
 import { 
-  useStartFirebaseAuth,
-  useValidateApiKey 
+  useStartFirebaseAuth
+  // Removed unused import: useValidateApiKey 
 } from '../hooks/useIPCMutation';
 import { MainHeader } from './headers/MainHeader';
 import { ApiKeyHeader } from './headers/ApiKeyHeader';
@@ -22,7 +22,7 @@ interface HeaderControllerProps {
 }
 
 export function HeaderController({ className }: HeaderControllerProps) {
-  const appSnap = useSnapshot(appState);
+  const _appSnap = useSnapshot(appState);
   const [isInitialized, setIsInitialized] = useState(false);
   
   // IPC hooks
@@ -97,7 +97,7 @@ export function HeaderController({ className }: HeaderControllerProps) {
     }
 
     setCurrentHeaderType(type);
-    appActions.setHeaderType(type as any);
+    appActions.setHeaderType(type as 'main' | 'apikey' | 'welcome' | 'permission');
     notifyHeaderState(type === 'permission' ? 'apikey' : type);
   }, [currentHeaderType]);
 
@@ -109,7 +109,7 @@ export function HeaderController({ className }: HeaderControllerProps) {
   }, [currentHeaderType]);
 
   // State update handler
-  const handleStateUpdate = useCallback(async (userState: any) => {
+  const handleStateUpdate = useCallback(async (_userState: unknown) => {
     const isConfigured = providersConfigured ?? false;
 
     if (isConfigured) {

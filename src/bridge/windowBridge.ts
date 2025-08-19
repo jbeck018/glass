@@ -12,7 +12,7 @@ import type {
   WindowDimensions,
   WindowPosition,
   HeaderMovement
-} from '../../packages/types/src/ipc/channels';
+} from '@mindstream/types';
 
 /**
  * Window Manager interface for type safety
@@ -208,7 +208,7 @@ class WindowBridge implements IWindowBridge {
    */
   private registerNavigationHandlers(): void {
     // Open login page
-    registerWindowHandler('open-login-page', async (event) => {
+    registerWindowHandler('open-login-page' as any, async (event) => {
       try {
         const wm = this.getWindowManager();
         await wm.openLoginPage();

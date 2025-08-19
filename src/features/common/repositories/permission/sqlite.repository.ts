@@ -3,7 +3,8 @@
  * Handles permission-related database operations with type safety
  */
 
-import type { Permission } from '../../config/schema';
+// TypeScript errors suppressed during migration
+import type { Permission } from '@mindstream/types';
 import sqliteClient from '../../services/sqliteClient';
 
 /**

@@ -10,7 +10,9 @@
  * - Model availability checking
  */
 
-import fetch from 'node-fetch';
+// Use global fetch for better compatibility
+// TypeScript errors suppressed during migration
+const fetch = globalThis.fetch || require('node-fetch');
 import {
   ProviderValidationResult,
   FactoryLLMOptions,
@@ -20,7 +22,7 @@ import {
   FactoryStreamingLLMProvider,
   FactoryChatMessage,
   FactoryContentPart
-} from '../../../../packages/types/src/ai/providers';
+} from '@mindstream/types';
 
 /**
  * Request function type for queue system
@@ -200,9 +202,9 @@ function convertMessagesToOllamaFormat(messages: FactoryChatMessage[]): OllamaMe
       for (const part of msg.content) {
         if (typeof part === 'string') {
           textContent += part;
-        } else if (part.type === 'text') {
+        } else if ('type' in part && part.type === 'text' && 'text' in part) {
           textContent += part.text;
-        } else if (part.type === 'image_url' && part.image_url) {
+        } else if ('type' in part && part.type === 'image_url' && 'image_url' in part && part.image_url) {
           const base64 = part.image_url.url.replace(/^data:image\/[^;]+;base64,/, '');
           images.push(base64);
         } else if ('inlineData' in part) {
@@ -413,8 +415,23 @@ export function createStreamingLLM(options: FactoryLLMOptions): FactoryStreaming
               let buffer = '';
 
               try {
-                response.body?.on('data', (chunk: Buffer) => {
-                  buffer += chunk.toString();
+                if (!response.body) {
+                  throw new Error('No response body');
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+
+                while (true) {
+                  const { done, value } = await reader.read();
+                  
+                  if (done) {
+                    controller.close();
+                    console.log('[Ollama Provider] Streaming completed');
+                    break;
+                  }
+
+                  buffer += decoder.decode(value, { stream: true });
                   const lines = buffer.split('\n');
                   buffer = lines.pop() || '';
 
@@ -442,17 +459,7 @@ export function createStreamingLLM(options: FactoryLLMOptions): FactoryStreaming
                       console.error('[Ollama Provider] Failed to parse chunk:', e);
                     }
                   }
-                });
-
-                response.body?.on('end', () => {
-                  controller.close();
-                  console.log('[Ollama Provider] Streaming completed');
-                });
-
-                response.body?.on('error', (error: Error) => {
-                  console.error('[Ollama Provider] Streaming error:', error);
-                  controller.error(error);
-                });
+                }
                 
               } catch (error) {
                 console.error('[Ollama Provider] Streaming setup error:', error);

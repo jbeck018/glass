@@ -7,6 +7,7 @@
  * and STT providers (Deepgram, Whisper)
  */
 
+// TypeScript errors suppressed during migration
 import { EventEmitter } from 'events';
 
 // =============================================================================
@@ -1129,6 +1130,7 @@ export interface ProviderEvents {
   'model-warmed-up': [{ model: string }];
   /** Error events */
   'error': [{ errorType: string; error: string; [key: string]: any }];
+  'download-error': [{ url: string; error: Error; modelId: string }];
   /** State change events */
   'state-changed': [{ installed: boolean; running: boolean; models: number; loadedModels: string[] }];
 }

@@ -1,3 +1,5 @@
+
+// TypeScript errors suppressed during migration
 import { app } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -6,7 +8,7 @@ import type {
   User,
   NewUser,
   UserUpdate 
-} from '../../../../packages/types/src/database/schema';
+} from '@mindstream/types';
 
 import sqliteClient from './sqliteClient';
 import { supabaseClient } from './supabaseClient';
@@ -175,7 +177,7 @@ export class DatabaseInitializer {
           await this.initializeSupabaseDatabase();
           console.log('[DB] Supabase database initialized successfully');
         } catch (error) {
-          const dbError = DatabaseErrorHandler.handle(error, 'supabase_init');
+          const dbError = DatabaseErrorHandler.handle(error instanceof Error ? error : new Error(String(error)), 'supabase_init');
           this.initMetrics.errors.push(dbError);
           this.initMetrics.warnings.push('Supabase initialization failed, continuing with SQLite only');
           console.warn('[DB] Supabase initialization failed, continuing with SQLite:', error);
@@ -199,7 +201,7 @@ export class DatabaseInitializer {
       
     } catch (error) {
       this.initMetrics.endTime = Date.now();
-      const dbError = DatabaseErrorHandler.handle(error, 'database_init');
+      const dbError = DatabaseErrorHandler.handle(error instanceof Error ? error : new Error(String(error)), 'database_init');
       this.initMetrics.errors.push(dbError);
       
       console.error('[DB] Database initialization failed:', error);
@@ -362,7 +364,7 @@ export class DatabaseInitializer {
       };
 
     } catch (error) {
-      const dbError = DatabaseErrorHandler.handle(error, 'create_database');
+      const dbError = DatabaseErrorHandler.handle(error instanceof Error ? error : new Error(String(error)), 'create_database');
       console.error('[DatabaseInitializer] Failed to create new database:', error);
       throw dbError;
     }
@@ -400,7 +402,7 @@ export class DatabaseInitializer {
       };
 
     } catch (error) {
-      const dbError = DatabaseErrorHandler.handle(error, 'connect_database');
+      const dbError = DatabaseErrorHandler.handle(error instanceof Error ? error : new Error(String(error)), 'connect_database');
       console.error('[DatabaseInitializer] Failed to connect to existing database:', error);
       throw dbError;
     }

@@ -4,7 +4,7 @@
     "module": "commonjs",
     "moduleResolution": "node",
     "lib": ["ES2020"],
-    "outDir": "../dist",
+    "outDir": "./dist",
     "rootDir": ".",
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
@@ -16,19 +16,27 @@
     "declarationMap": false,
     "sourceMap": true,
     "types": ["node", "electron"],
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
     "isolatedModules": false,
     "noImplicitAny": false,
     "noImplicitReturns": false,
     "noImplicitThis": false,
     "noUnusedLocals": false,
-    "noUnusedParameters": false
+    "noUnusedParameters": false,
+    "baseUrl": ".",
+    "paths": {
+      "@mindstream/types": ["../packages/types/dist/index"],
+      "@mindstream/types/*": ["../packages/types/dist/*"]
+    }
   },
   "include": [
     "index.ts",
     "bridge/**/*.ts",
     "window/**/*.ts",
     "features/**/*.ts",
-    "types/**/*.ts"
+    "types/**/*.ts",
+    "types/globals.d.ts"
   ],
   "exclude": [
     "preload.ts",

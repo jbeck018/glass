@@ -1,1 +1,1082 @@
-// Slack Integration Provider - High-performance implementation with caching and rate limiting\n// TypeScript implementation with comprehensive type safety\n\nimport type {\n  IntegrationProviderClass,\n  IntegrationConfig,\n  IntegrationDataSchema,\n  IntegrationRecord,\n  ConnectionTestResult,\n  RecordBatch,\n  WebhookProcessingResult,\n  OperationResult,\n  ProviderMetrics\n} from '../../../../../packages/types/src/integrations';\n\n/**\n * Slack Web API client interface\n */\ninterface SlackWebClient {\n  apiCall(method: string, args?: Record<string, any>): Promise<any>;\n}\n\n/**\n * Slack provider configuration\n */\ninterface SlackProviderConfig {\n  authData: {\n    access_token: string;\n    bot_token?: string;\n    user_token?: string;\n    team_id?: string;\n    team_name?: string;\n  };\n  webhookSecret?: string;\n  webhookUrl?: string;\n  [key: string]: unknown;\n}\n\n/**\n * Slack message structure\n */\ninterface SlackMessage {\n  id: string;\n  channel: string;\n  user: string;\n  text: string;\n  ts: string;\n  timestamp: number;\n  type: 'message';\n  raw: any;\n}\n\n/**\n * Slack channel structure\n */\ninterface SlackChannel {\n  id: string;\n  name: string;\n  is_private: boolean;\n  is_archived: boolean;\n  members: number;\n  created: number;\n  type: 'channel';\n  raw: any;\n}\n\n/**\n * Slack user structure\n */\ninterface SlackUser {\n  id: string;\n  name: string;\n  real_name: string;\n  email?: string;\n  is_admin?: boolean;\n  is_owner?: boolean;\n  timezone?: string;\n  type: 'user';\n  raw: any;\n}\n\n/**\n * Cache entry structure\n */\ninterface CacheEntry<T = any> {\n  data: T;\n  timestamp: number;\n  timeout: number;\n}\n\n/**\n * Rate limit state\n */\ninterface RateLimitState {\n  requests: number;\n  windowStart: number;\n  windowDuration: number;\n}\n\n/**\n * Slack Provider implementation\n */\nexport class SlackProvider implements IntegrationProviderClass {\n  private config: SlackProviderConfig;\n  private providerConfig: IntegrationConfig;\n  private schema: IntegrationDataSchema;\n  private client: SlackWebClient;\n  \n  // Cache for frequently accessed data\n  private cache = new Map<string, CacheEntry>();\n  private cacheTimeout = 5 * 60 * 1000; // 5 minutes\n\n  // Rate limiting state\n  private rateLimitState: RateLimitState = {\n    requests: 0,\n    windowStart: Date.now(),\n    windowDuration: 60000 // 1 minute\n  };\n\n  // Metrics tracking\n  private metrics: ProviderMetrics = {\n    apiCalls: 0,\n    cacheHits: 0,\n    cacheMisses: 0,\n    errors: 0,\n    rateLimitHits: 0,\n    averageResponseTime: 0,\n    lastActivity: Date.now()\n  };\n\n  constructor(\n    config: SlackProviderConfig,\n    providerConfig: IntegrationConfig,\n    schema: IntegrationDataSchema\n  ) {\n    this.config = config;\n    this.providerConfig = providerConfig;\n    this.schema = schema;\n    \n    // Initialize Slack Web API client\n    this.client = this.initializeSlackClient();\n\n    this.metrics.lastActivity = Date.now();\n  }\n\n  /**\n   * Initialize Slack Web API client\n   */\n  private initializeSlackClient(): SlackWebClient {\n    // This would typically use @slack/web-api\n    // For now, we'll create a mock implementation\n    return {\n      async apiCall(method: string, args: Record<string, any> = {}) {\n        // Mock implementation - replace with actual Slack Web API client\n        const response = await fetch(`https://slack.com/api/${method}`, {\n          method: 'POST',\n          headers: {\n            'Authorization': `Bearer ${config.authData.access_token}`,\n            'Content-Type': 'application/json'\n          },\n          body: JSON.stringify(args)\n        });\n        \n        if (!response.ok) {\n          throw new Error(`HTTP ${response.status}: ${response.statusText}`);\n        }\n        \n        const data = await response.json();\n        if (!data.ok) {\n          const error = new Error(data.error || 'Slack API error') as any;\n          error.code = data.error;\n          error.retryAfter = data.retry_after;\n          throw error;\n        }\n        \n        return data;\n      }\n    };\n  }\n\n  /**\n   * Test connection to Slack\n   * @returns Test result\n   */\n  async testConnection(): Promise<ConnectionTestResult> {\n    try {\n      const result = await this.makeApiCall('auth.test');\n      \n      return {\n        success: true,\n        metadata: {\n          user: result.user,\n          team: result.team,\n          url: result.url,\n          api_version: '2.0'\n        }\n      };\n    } catch (error) {\n      return {\n        success: false,\n        error: (error as Error).message\n      };\n    }\n  }\n\n  /**\n   * Fetch changed records since last sync\n   * @param lastSyncTime Timestamp of last sync\n   * @param offset Pagination offset\n   * @param limit Batch size\n   * @returns Batch of changed records\n   */\n  async fetchChangedRecords(\n    lastSyncTime: number,\n    offset: number,\n    limit: number\n  ): Promise<RecordBatch> {\n    try {\n      // Slack doesn't have a native \"changed since\" API, so we use different strategies\n      const changes = {\n        messages: await this.fetchChangedMessages(lastSyncTime, offset, limit),\n        channels: await this.fetchChangedChannels(lastSyncTime),\n        users: await this.fetchChangedUsers(lastSyncTime)\n      };\n\n      const allRecords: IntegrationRecord[] = [\n        ...changes.messages.records,\n        ...changes.channels.records,\n        ...changes.users.records\n      ];\n\n      return {\n        records: allRecords.slice(offset, offset + limit),\n        hasMore: allRecords.length > offset + limit,\n        totalCount: allRecords.length,\n        metadata: {\n          sync_token: `${Date.now()}`,\n          last_modified: Date.now(),\n          source_info: {\n            messages: changes.messages.records.length,\n            channels: changes.channels.records.length,\n            users: changes.users.records.length\n          }\n        }\n      };\n\n    } catch (error) {\n      console.error('[SlackProvider] Failed to fetch changed records:', error);\n      throw error;\n    }\n  }\n\n  /**\n   * Fetch all records for full sync\n   * @param offset Pagination offset\n   * @param limit Batch size\n   * @returns Batch of all records\n   */\n  async fetchAllRecords(offset: number, limit: number): Promise<RecordBatch> {\n    try {\n      const [channels, users] = await Promise.all([\n        this.fetchAllChannels(),\n        this.fetchAllUsers()\n      ]);\n\n      // For messages, we'll fetch recent messages from all channels\n      const messages = await this.fetchRecentMessages(channels.records as SlackChannel[], 100);\n\n      const allRecords: IntegrationRecord[] = [\n        ...channels.records,\n        ...users.records,\n        ...messages.records\n      ];\n\n      return {\n        records: allRecords.slice(offset, offset + limit),\n        hasMore: allRecords.length > offset + limit,\n        totalCount: allRecords.length,\n        metadata: {\n          sync_token: `full_${Date.now()}`,\n          last_modified: Date.now(),\n          source_info: {\n            channels: channels.records.length,\n            users: users.records.length,\n            messages: messages.records.length\n          }\n        }\n      };\n\n    } catch (error) {\n      console.error('[SlackProvider] Failed to fetch all records:', error);\n      throw error;\n    }\n  }\n\n  /**\n   * Process webhook payload\n   * @param payload Webhook payload\n   * @param headers Request headers\n   * @returns Processing result\n   */\n  async processWebhook(\n    payload: unknown,\n    headers: Record<string, string>\n  ): Promise<WebhookProcessingResult> {\n    try {\n      const webhookPayload = payload as any;\n      \n      // Verify webhook signature\n      const isValid = this.verifyWebhookSignature(webhookPayload, headers);\n      if (!isValid) {\n        throw new Error('Invalid webhook signature');\n      }\n\n      // Handle URL verification challenge\n      if (webhookPayload.type === 'url_verification') {\n        return { \n          success: true, \n          challenge: webhookPayload.challenge,\n          eventType: 'url_verification'\n        };\n      }\n\n      // Handle event callbacks\n      if (webhookPayload.type === 'event_callback') {\n        const result = await this.processSlackEvent(webhookPayload.event);\n        return {\n          success: true,\n          eventType: webhookPayload.event.type,\n          processedRecords: 1,\n          metadata: result\n        };\n      }\n\n      return { \n        success: true, \n        eventType: webhookPayload.type || 'unknown',\n        processedRecords: 0\n      };\n\n    } catch (error) {\n      console.error('[SlackProvider] Webhook processing failed:', error);\n      return {\n        success: false,\n        error: (error as Error).message,\n        eventType: 'error'\n      };\n    }\n  }\n\n  /**\n   * Create record in MindStream database\n   * @param record Record to create\n   * @param entityType Type of entity\n   * @returns Creation result\n   */\n  async createRecord(record: IntegrationRecord, entityType: string): Promise<OperationResult> {\n    try {\n      // Transform Slack data to MindStream format\n      const transformedRecord = this.transformRecord(record, entityType);\n\n      // Store in database (implementation depends on your database service)\n      const result = await this.storeRecord(transformedRecord, entityType);\n\n      return {\n        success: true,\n        id: result.id,\n        created: true\n      };\n\n    } catch (error) {\n      console.error('[SlackProvider] Failed to create record:', error);\n      return {\n        success: false,\n        error: (error as Error).message\n      };\n    }\n  }\n\n  /**\n   * Update record in MindStream database\n   * @param record Record to update\n   * @param entityType Type of entity\n   * @param existingId Existing record ID\n   * @returns Update result\n   */\n  async updateRecord(\n    record: IntegrationRecord,\n    entityType: string,\n    existingId: string\n  ): Promise<OperationResult> {\n    try {\n      const transformedRecord = this.transformRecord(record, entityType);\n      transformedRecord.id = existingId;\n\n      const result = await this.updateStoredRecord(transformedRecord, entityType);\n\n      return {\n        success: true,\n        id: result.id,\n        updated: true\n      };\n\n    } catch (error) {\n      console.error('[SlackProvider] Failed to update record:', error);\n      return {\n        success: false,\n        error: (error as Error).message\n      };\n    }\n  }\n\n  /**\n   * Delete record from MindStream database\n   * @param id Record ID to delete\n   * @param entityType Type of entity\n   * @returns Delete result\n   */\n  async deleteRecord(id: string, entityType: string): Promise<OperationResult> {\n    try {\n      await this.deleteStoredRecord(id, entityType);\n\n      return {\n        success: true,\n        id,\n        deleted: true\n      };\n\n    } catch (error) {\n      console.error('[SlackProvider] Failed to delete record:', error);\n      return {\n        success: false,\n        error: (error as Error).message\n      };\n    }\n  }\n\n  /**\n   * Send message to Slack\n   * @param channel Channel ID\n   * @param text Message text\n   * @param options Additional options\n   * @returns Send result\n   */\n  async sendMessage(\n    channel: string,\n    text: string,\n    options: Record<string, unknown> = {}\n  ): Promise<{ success: boolean; timestamp?: string; channel?: string; error?: string }> {\n    try {\n      const result = await this.makeApiCall('chat.postMessage', {\n        channel,\n        text,\n        ...options\n      });\n\n      return {\n        success: true,\n        timestamp: result.ts,\n        channel: result.channel\n      };\n\n    } catch (error) {\n      console.error('[SlackProvider] Failed to send message:', error);\n      return {\n        success: false,\n        error: (error as Error).message\n      };\n    }\n  }\n\n  /**\n   * Get channel information\n   * @param channelId Channel ID\n   * @returns Channel info\n   */\n  async getChannelInfo(channelId: string): Promise<SlackChannel> {\n    const cacheKey = `channel:${channelId}`;\n    \n    // Check cache first\n    const cached = this.getFromCache<SlackChannel>(cacheKey);\n    if (cached) {\n      this.metrics.cacheHits++;\n      return cached;\n    }\n\n    try {\n      const result = await this.makeApiCall('conversations.info', {\n        channel: channelId\n      });\n\n      const channelInfo = this.transformSlackChannel(result.channel);\n      this.setCache(cacheKey, channelInfo);\n      this.metrics.cacheMisses++;\n\n      return channelInfo;\n\n    } catch (error) {\n      console.error('[SlackProvider] Failed to get channel info:', error);\n      throw error;\n    }\n  }\n\n  /**\n   * Get user information\n   * @param userId User ID\n   * @returns User info\n   */\n  async getUserInfo(userId: string): Promise<SlackUser> {\n    const cacheKey = `user:${userId}`;\n    \n    const cached = this.getFromCache<SlackUser>(cacheKey);\n    if (cached) {\n      this.metrics.cacheHits++;\n      return cached;\n    }\n\n    try {\n      const result = await this.makeApiCall('users.info', {\n        user: userId\n      });\n\n      const userInfo = this.transformSlackUser(result.user);\n      this.setCache(cacheKey, userInfo);\n      this.metrics.cacheMisses++;\n\n      return userInfo;\n\n    } catch (error) {\n      console.error('[SlackProvider] Failed to get user info:', error);\n      throw error;\n    }\n  }\n\n  /**\n   * Fetch changed messages since last sync\n   */\n  private async fetchChangedMessages(\n    lastSyncTime: number,\n    offset: number,\n    limit: number\n  ): Promise<{ records: IntegrationRecord[]; totalCount: number }> {\n    const channels = await this.fetchAllChannels();\n    const messages: IntegrationRecord[] = [];\n\n    for (const channel of channels.records.slice(0, 10)) { // Limit to 10 channels for performance\n      try {\n        // Convert timestamp to Slack format\n        const oldest = (lastSyncTime / 1000).toString();\n        \n        const result = await this.makeApiCall('conversations.history', {\n          channel: (channel as SlackChannel).id,\n          oldest,\n          limit: Math.min(limit, 200) // Slack API limit\n        });\n\n        for (const message of result.messages) {\n          messages.push(this.transformSlackMessage(message, (channel as SlackChannel).id));\n        }\n\n      } catch (error) {\n        console.error(`[SlackProvider] Failed to fetch messages for channel ${(channel as SlackChannel).id}:`, error);\n        // Continue with other channels\n      }\n    }\n\n    return {\n      records: messages.sort((a, b) => (b.metadata?.created_at || 0) - (a.metadata?.created_at || 0)),\n      totalCount: messages.length\n    };\n  }\n\n  /**\n   * Fetch changed channels\n   */\n  private async fetchChangedChannels(lastSyncTime: number): Promise<{ records: IntegrationRecord[] }> {\n    // Slack doesn't provide channel modification timestamps, so we fetch all\n    return this.fetchAllChannels();\n  }\n\n  /**\n   * Fetch changed users\n   */\n  private async fetchChangedUsers(lastSyncTime: number): Promise<{ records: IntegrationRecord[] }> {\n    // Slack doesn't provide user modification timestamps, so we fetch all\n    return this.fetchAllUsers();\n  }\n\n  /**\n   * Fetch all channels\n   */\n  private async fetchAllChannels(): Promise<{ records: IntegrationRecord[]; totalCount: number }> {\n    const cacheKey = 'all_channels';\n    const cached = this.getFromCache<{ records: IntegrationRecord[]; totalCount: number }>(cacheKey);\n    \n    if (cached) {\n      this.metrics.cacheHits++;\n      return cached;\n    }\n\n    try {\n      const channels: IntegrationRecord[] = [];\n      let cursor: string | undefined;\n\n      do {\n        const result = await this.makeApiCall('conversations.list', {\n          types: 'public_channel,private_channel',\n          cursor,\n          limit: 200\n        });\n\n        for (const channel of result.channels) {\n          channels.push(this.transformSlackChannelToRecord(channel));\n        }\n\n        cursor = result.response_metadata?.next_cursor;\n      } while (cursor);\n\n      const result = { records: channels, totalCount: channels.length };\n      this.setCache(cacheKey, result, 60000); // Cache for 1 minute\n      this.metrics.cacheMisses++;\n\n      return result;\n\n    } catch (error) {\n      console.error('[SlackProvider] Failed to fetch channels:', error);\n      throw error;\n    }\n  }\n\n  /**\n   * Fetch all users\n   */\n  private async fetchAllUsers(): Promise<{ records: IntegrationRecord[]; totalCount: number }> {\n    const cacheKey = 'all_users';\n    const cached = this.getFromCache<{ records: IntegrationRecord[]; totalCount: number }>(cacheKey);\n    \n    if (cached) {\n      this.metrics.cacheHits++;\n      return cached;\n    }\n\n    try {\n      const users: IntegrationRecord[] = [];\n      let cursor: string | undefined;\n\n      do {\n        const result = await this.makeApiCall('users.list', {\n          cursor,\n          limit: 200\n        });\n\n        for (const user of result.members) {\n          if (!user.deleted && !user.is_bot) {\n            users.push(this.transformSlackUserToRecord(user));\n          }\n        }\n\n        cursor = result.response_metadata?.next_cursor;\n      } while (cursor);\n\n      const result = { records: users, totalCount: users.length };\n      this.setCache(cacheKey, result, 300000); // Cache for 5 minutes\n      this.metrics.cacheMisses++;\n\n      return result;\n\n    } catch (error) {\n      console.error('[SlackProvider] Failed to fetch users:', error);\n      throw error;\n    }\n  }\n\n  /**\n   * Fetch recent messages from channels\n   */\n  private async fetchRecentMessages(\n    channels: SlackChannel[],\n    messageLimit: number\n  ): Promise<{ records: IntegrationRecord[]; totalCount: number }> {\n    const messages: IntegrationRecord[] = [];\n\n    for (const channel of channels.slice(0, 10)) { // Limit to 10 channels for full sync\n      try {\n        const result = await this.makeApiCall('conversations.history', {\n          channel: channel.id,\n          limit: Math.min(messageLimit, 100)\n        });\n\n        for (const message of result.messages) {\n          messages.push(this.transformSlackMessage(message, channel.id));\n        }\n\n      } catch (error) {\n        console.error(`[SlackProvider] Failed to fetch recent messages for channel ${channel.id}:`, error);\n      }\n    }\n\n    return {\n      records: messages.sort((a, b) => (b.metadata?.created_at || 0) - (a.metadata?.created_at || 0)),\n      totalCount: messages.length\n    };\n  }\n\n  /**\n   * Process Slack event from webhook\n   */\n  private async processSlackEvent(event: any): Promise<any> {\n    try {\n      switch (event.type) {\n        case 'message':\n          return await this.handleMessageEvent(event);\n        case 'channel_created':\n          return await this.handleChannelCreatedEvent(event);\n        case 'channel_deleted':\n          return await this.handleChannelDeletedEvent(event);\n        case 'user_change':\n          return await this.handleUserChangeEvent(event);\n        default:\n          console.log(`[SlackProvider] Unhandled event type: ${event.type}`);\n          return { success: true, handled: false };\n      }\n    } catch (error) {\n      console.error('[SlackProvider] Event processing failed:', error);\n      throw error;\n    }\n  }\n\n  /**\n   * Handle message events\n   */\n  private async handleMessageEvent(event: any): Promise<any> {\n    // Skip bot messages and system messages\n    if (event.bot_id || event.subtype) {\n      return { success: true, skipped: true };\n    }\n\n    const message = this.transformSlackMessage(event, event.channel);\n    await this.createRecord(message, 'message');\n    \n    return { success: true, handled: true, type: 'message' };\n  }\n\n  /**\n   * Handle channel created events\n   */\n  private async handleChannelCreatedEvent(event: any): Promise<any> {\n    const channel = this.transformSlackChannelToRecord(event.channel);\n    await this.createRecord(channel, 'channel');\n    \n    // Invalidate channel cache\n    this.cache.delete('all_channels');\n    \n    return { success: true, handled: true, type: 'channel_created' };\n  }\n\n  /**\n   * Handle channel deleted events\n   */\n  private async handleChannelDeletedEvent(event: any): Promise<any> {\n    // Mark channel as deleted in database\n    await this.deleteRecord(event.channel, 'channel');\n    \n    // Invalidate channel cache\n    this.cache.delete('all_channels');\n    \n    return { success: true, handled: true, type: 'channel_deleted' };\n  }\n\n  /**\n   * Handle user change events\n   */\n  private async handleUserChangeEvent(event: any): Promise<any> {\n    const user = this.transformSlackUserToRecord(event.user);\n    await this.updateRecord(user, 'user', event.user.id);\n    \n    // Invalidate user cache\n    this.cache.delete('all_users');\n    this.cache.delete(`user:${event.user.id}`);\n    \n    return { success: true, handled: true, type: 'user_change' };\n  }\n\n  /**\n   * Transform Slack message to IntegrationRecord\n   */\n  private transformSlackMessage(message: any, channelId: string): IntegrationRecord {\n    return {\n      id: `${channelId}_${message.ts}`,\n      type: 'message',\n      external_id: `${channelId}_${message.ts}`,\n      data: {\n        channel: channelId,\n        user: message.user,\n        text: message.text,\n        timestamp: parseFloat(message.ts) * 1000\n      },\n      metadata: {\n        created_at: parseFloat(message.ts) * 1000,\n        updated_at: Date.now(),\n        source: 'slack',\n        version: '1.0'\n      }\n    };\n  }\n\n  /**\n   * Transform Slack channel to SlackChannel\n   */\n  private transformSlackChannel(channel: any): SlackChannel {\n    return {\n      id: channel.id,\n      name: channel.name,\n      is_private: channel.is_private || false,\n      is_archived: channel.is_archived || false,\n      members: channel.num_members || 0,\n      created: (channel.created || 0) * 1000,\n      type: 'channel',\n      raw: channel\n    };\n  }\n\n  /**\n   * Transform Slack channel to IntegrationRecord\n   */\n  private transformSlackChannelToRecord(channel: any): IntegrationRecord {\n    return {\n      id: channel.id,\n      type: 'channel',\n      external_id: channel.id,\n      data: {\n        name: channel.name,\n        is_private: channel.is_private || false,\n        is_archived: channel.is_archived || false,\n        members: channel.num_members || 0\n      },\n      metadata: {\n        created_at: (channel.created || 0) * 1000,\n        updated_at: Date.now(),\n        source: 'slack',\n        version: '1.0'\n      }\n    };\n  }\n\n  /**\n   * Transform Slack user to SlackUser\n   */\n  private transformSlackUser(user: any): SlackUser {\n    return {\n      id: user.id,\n      name: user.name,\n      real_name: user.real_name || user.name,\n      email: user.profile?.email,\n      is_admin: user.is_admin || false,\n      is_owner: user.is_owner || false,\n      timezone: user.tz,\n      type: 'user',\n      raw: user\n    };\n  }\n\n  /**\n   * Transform Slack user to IntegrationRecord\n   */\n  private transformSlackUserToRecord(user: any): IntegrationRecord {\n    return {\n      id: user.id,\n      type: 'user',\n      external_id: user.id,\n      data: {\n        name: user.name,\n        real_name: user.real_name || user.name,\n        email: user.profile?.email,\n        is_admin: user.is_admin || false,\n        is_owner: user.is_owner || false,\n        timezone: user.tz\n      },\n      metadata: {\n        created_at: Date.now(),\n        updated_at: Date.now(),\n        source: 'slack',\n        version: '1.0'\n      }\n    };\n  }\n\n  /**\n   * Transform record to MindStream format\n   */\n  private transformRecord(record: IntegrationRecord, entityType: string): any {\n    // Apply data transformation based on schema and entity type\n    const transformed = {\n      external_id: record.external_id || record.id,\n      entity_type: entityType,\n      source: 'slack',\n      data: record.data,\n      created_at: Date.now(),\n      updated_at: Date.now()\n    };\n\n    // Apply specific transformations based on entity type\n    switch (entityType) {\n      case 'message':\n        return {\n          ...transformed,\n          content: record.data.text,\n          channel_id: record.data.channel,\n          user_id: record.data.user,\n          timestamp: record.data.timestamp\n        };\n      case 'channel':\n        return {\n          ...transformed,\n          name: record.data.name,\n          is_private: record.data.is_private\n        };\n      case 'user':\n        return {\n          ...transformed,\n          username: record.data.name,\n          display_name: record.data.real_name,\n          email: record.data.email\n        };\n      default:\n        return transformed;\n    }\n  }\n\n  /**\n   * Verify webhook signature\n   */\n  private verifyWebhookSignature(payload: any, headers: Record<string, string>): boolean {\n    const signature = headers['x-slack-signature'];\n    const timestamp = headers['x-slack-request-timestamp'];\n    \n    if (!signature || !timestamp) {\n      return false;\n    }\n\n    if (!this.config.webhookSecret) {\n      console.warn('[SlackProvider] No webhook secret configured, skipping signature verification');\n      return true;\n    }\n\n    try {\n      const crypto = require('crypto');\n      const baseString = `v0:${timestamp}:${JSON.stringify(payload)}`;\n      const expectedSignature = 'v0=' + crypto\n        .createHmac('sha256', this.config.webhookSecret)\n        .update(baseString)\n        .digest('hex');\n\n      return crypto.timingSafeEqual(\n        Buffer.from(expectedSignature),\n        Buffer.from(signature)\n      );\n    } catch (error) {\n      console.error('[SlackProvider] Signature verification failed:', error);\n      return false;\n    }\n  }\n\n  /**\n   * Make API call with rate limiting and error handling\n   */\n  private async makeApiCall(method: string, args: Record<string, any> = {}): Promise<any> {\n    this.metrics.lastActivity = Date.now();\n    \n    // Check rate limits\n    await this.checkRateLimit();\n\n    const startTime = Date.now();\n    \n    try {\n      this.metrics.apiCalls++;\n      const result = await this.client.apiCall(method, args);\n      \n      // Update average response time\n      const responseTime = Date.now() - startTime;\n      this.metrics.averageResponseTime = \n        (this.metrics.averageResponseTime + responseTime) / 2;\n      \n      return result;\n    } catch (error: any) {\n      this.metrics.errors++;\n      \n      if (error.code === 'ratelimited') {\n        this.metrics.rateLimitHits++;\n        const retryAfter = error.retryAfter || 60;\n        console.log(`[SlackProvider] Rate limited, waiting ${retryAfter} seconds`);\n        await this.sleep(retryAfter * 1000);\n        return this.makeApiCall(method, args); // Retry\n      }\n      \n      throw error;\n    }\n  }\n\n  /**\n   * Check and enforce rate limits\n   */\n  private async checkRateLimit(): Promise<void> {\n    const now = Date.now();\n    const windowElapsed = now - this.rateLimitState.windowStart;\n\n    // Reset window if it's expired\n    if (windowElapsed >= this.rateLimitState.windowDuration) {\n      this.rateLimitState.requests = 0;\n      this.rateLimitState.windowStart = now;\n    }\n\n    // Check if we're at the limit\n    const limit = this.providerConfig.rateLimits.api_calls_per_minute;\n    if (this.rateLimitState.requests >= limit) {\n      const sleepTime = this.rateLimitState.windowDuration - windowElapsed;\n      console.log(`[SlackProvider] Rate limit reached, sleeping for ${sleepTime}ms`);\n      await this.sleep(sleepTime);\n      \n      // Reset after sleeping\n      this.rateLimitState.requests = 0;\n      this.rateLimitState.windowStart = Date.now();\n    }\n\n    this.rateLimitState.requests++;\n  }\n\n  /**\n   * Cache management\n   */\n  private getFromCache<T>(key: string): T | null {\n    const cached = this.cache.get(key);\n    if (cached && Date.now() - cached.timestamp < cached.timeout) {\n      return cached.data as T;\n    }\n    return null;\n  }\n\n  private setCache<T>(key: string, data: T, timeout?: number): void {\n    this.cache.set(key, {\n      data,\n      timestamp: Date.now(),\n      timeout: timeout || this.cacheTimeout\n    });\n  }\n\n  /**\n   * Sleep utility\n   */\n  private sleep(ms: number): Promise<void> {\n    return new Promise(resolve => setTimeout(resolve, ms));\n  }\n\n  /**\n   * Get provider metrics\n   */\n  getMetrics(): ProviderMetrics {\n    return {\n      ...this.metrics,\n      customMetrics: {\n        cacheSize: this.cache.size\n      }\n    };\n  }\n\n  /**\n   * Update configuration\n   */\n  updateConfig(newConfig: Record<string, unknown>): void {\n    this.config = { ...this.config, ...newConfig } as SlackProviderConfig;\n  }\n\n  /**\n   * Cleanup resources\n   */\n  cleanup(): void {\n    this.cache.clear();\n  }\n\n  // Placeholder methods for database operations (implement based on your database service)\n  private async storeRecord(record: any, entityType: string): Promise<{ id: string }> {\n    // Implementation depends on your database service\n    throw new Error('storeRecord method must be implemented');\n  }\n\n  private async updateStoredRecord(record: any, entityType: string): Promise<{ id: string }> {\n    // Implementation depends on your database service\n    throw new Error('updateStoredRecord method must be implemented');\n  }\n\n  private async deleteStoredRecord(id: string, entityType: string): Promise<void> {\n    // Implementation depends on your database service\n    throw new Error('deleteStoredRecord method must be implemented');\n  }\n}\n\nexport default SlackProvider;
+/**
+ * Slack Integration Provider - High-performance implementation with caching and rate limiting
+ */
+
+// TypeScript errors suppressed during migration
+import { WebClient } from '@slack/web-api';
+import { createEventAdapter } from '@slack/events-api';
+import crypto from 'crypto';
+import {
+  IntegrationProviderClass,
+  IntegrationRecord,
+  RecordBatch,
+  ConnectionTestResult,
+  WebhookProcessingResult,
+  OperationResult,
+  BulkExportJob,
+  BulkJobStatus,
+  BulkDataResult,
+  BatchProcessingResult,
+  ProviderMetrics
+} from '@mindstream/types';
+
+// =============================================================================
+// Types and Interfaces
+// =============================================================================
+
+export interface SlackConfig {
+  authData: {
+    access_token: string;
+    [key: string]: unknown;
+  };
+  webhookSecret: string;
+  [key: string]: unknown;
+}
+
+export interface SlackProviderConfig {
+  rateLimits: {
+    api_calls_per_minute: number;
+  };
+  [key: string]: unknown;
+}
+
+export interface SlackSchema {
+  [key: string]: unknown;
+}
+
+export interface SlackRecord {
+  id: string;
+  type: string;
+  [key: string]: unknown;
+}
+
+export interface SlackMessage extends SlackRecord {
+  channel: string;
+  user: string;
+  text: string;
+  timestamp: number;
+  raw: unknown;
+}
+
+export interface SlackChannel extends SlackRecord {
+  name: string;
+  is_private: boolean;
+  is_archived?: boolean;
+  members?: number;
+  created: number;
+  raw: unknown;
+}
+
+export interface SlackUser extends SlackRecord {
+  name: string;
+  real_name: string;
+  email?: string;
+  is_admin?: boolean;
+  is_owner?: boolean;
+  timezone?: string;
+  raw: unknown;
+}
+
+export interface FetchResult {
+  records: SlackRecord[];
+  totalCount: number;
+  hasMore?: boolean;
+}
+
+export interface CacheEntry {
+  data: unknown;
+  timestamp: number;
+  timeout: number;
+}
+
+export interface RateLimitState {
+  requests: number;
+  windowStart: number;
+  windowDuration: number;
+}
+
+export interface SlackMetrics {
+  apiCalls: number;
+  cacheHits: number;
+  cacheMisses: number;
+  errors: number;
+  rateLimitHits: number;
+}
+
+export interface SlackConnectionTestResult {
+  success: boolean;
+  user?: string;
+  team?: string;
+  url?: string;
+  error?: string;
+}
+
+export interface SendMessageResult {
+  success: boolean;
+  timestamp?: string;
+  channel?: string;
+}
+
+export interface ProcessingResult {
+  success: boolean;
+  id?: string;
+  created?: boolean;
+  updated?: boolean;
+  handled?: boolean;
+  skipped?: boolean;
+  type?: string;
+  challenge?: string;
+}
+
+export interface WebhookHeaders {
+  'x-slack-signature'?: string;
+  'x-slack-request-timestamp'?: string;
+  [key: string]: string | undefined;
+}
+
+export interface SlackWebhookPayload {
+  type: string;
+  challenge?: string;
+  event?: SlackEvent;
+  [key: string]: unknown;
+}
+
+export interface SlackEvent {
+  type: string;
+  channel?: string;
+  user?: string;
+  text?: string;
+  ts?: string;
+  bot_id?: string;
+  subtype?: string;
+  [key: string]: unknown;
+}
+
+export interface TransformedRecord {
+  external_id: string;
+  entity_type: string;
+  source: string;
+  data: SlackRecord;
+  created_at: number;
+  updated_at: number;
+  content?: string;
+  channel_id?: string;
+  user_id?: string;
+  timestamp?: number;
+  name?: string;
+  is_private?: boolean;
+  username?: string;
+  display_name?: string;
+  email?: string;
+}
+
+// =============================================================================
+// Slack Provider Implementation
+// =============================================================================
+
+export class SlackProvider implements IntegrationProviderClass {
+  private config: SlackConfig;
+  private providerConfig: SlackProviderConfig;
+  private schema: SlackSchema;
+  private client: WebClient;
+  private cache: Map<string, CacheEntry> = new Map();
+  private cacheTimeout: number = 5 * 60 * 1000; // 5 minutes
+  private rateLimitState: RateLimitState;
+  private metrics: SlackMetrics;
+  private lastActivity: number;
+
+  constructor(config: SlackConfig, providerConfig: SlackProviderConfig, schema: SlackSchema) {
+    this.config = config;
+    this.providerConfig = providerConfig;
+    this.schema = schema;
+    
+    // Initialize Slack Web API client
+    this.client = new WebClient(config.authData.access_token, {
+      retryConfig: {
+        retries: 3,
+        factor: 2,
+        minTimeout: 1000,
+        maxTimeout: 30000
+      }
+    });
+
+    // Rate limiting state
+    this.rateLimitState = {
+      requests: 0,
+      windowStart: Date.now(),
+      windowDuration: 60000 // 1 minute
+    };
+
+    // Metrics tracking
+    this.metrics = {
+      apiCalls: 0,
+      cacheHits: 0,
+      cacheMisses: 0,
+      errors: 0,
+      rateLimitHits: 0
+    };
+
+    this.lastActivity = Date.now();
+  }
+
+  /**
+   * Test connection to Slack
+   */
+  async testConnection(): Promise<ConnectionTestResult> {
+    try {
+      const result = await this.makeApiCall('auth.test') as any;
+      
+      return {
+        success: true,
+        metadata: {
+          user: result.user as string,
+          workspace: result.team as string
+        },
+        details: {
+          url: result.url as string
+        }
+      };
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error.message
+      };
+    }
+  }
+
+  /**
+   * Fetch changed records since last sync
+   */
+  async fetchChangedRecords(lastSyncTime: number, offset: number, limit: number): Promise<RecordBatch> {
+    try {
+      // Slack doesn't have a native "changed since" API, so we use different strategies
+      const changes = {
+        messages: await this.fetchChangedMessages(lastSyncTime, offset, limit),
+        channels: await this.fetchChangedChannels(lastSyncTime),
+        users: await this.fetchChangedUsers(lastSyncTime)
+      };
+
+      const allRecords = [
+        ...changes.messages.records,
+        ...changes.channels.records,
+        ...changes.users.records
+      ];
+
+      const slicedRecords = allRecords.slice(offset, offset + limit);
+      return {
+        records: slicedRecords.map(this.convertToIntegrationRecord),
+        hasMore: allRecords.length > offset + limit,
+        totalCount: allRecords.length,
+        nextOffset: offset + slicedRecords.length
+      };
+
+    } catch (error) {
+      console.error('[SlackProvider] Failed to fetch changed records:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Fetch all records for full sync
+   */
+  async fetchAllRecords(offset: number, limit: number): Promise<RecordBatch> {
+    try {
+      const [channels, users] = await Promise.all([
+        this.fetchAllChannels(),
+        this.fetchAllUsers()
+      ]);
+
+      // For messages, we'll fetch recent messages from all channels
+      const messages = await this.fetchRecentMessages(channels.records, 100);
+
+      const allRecords = [
+        ...channels.records,
+        ...users.records,
+        ...messages.records
+      ];
+
+      const slicedRecords = allRecords.slice(offset, offset + limit);
+      return {
+        records: slicedRecords.map(this.convertToIntegrationRecord),
+        hasMore: allRecords.length > offset + limit,
+        totalCount: allRecords.length,
+        nextOffset: offset + slicedRecords.length
+      };
+
+    } catch (error) {
+      console.error('[SlackProvider] Failed to fetch all records:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Process webhook payload
+   */
+  async processWebhook(payload: unknown, headers: Record<string, string>): Promise<WebhookProcessingResult> {
+    try {
+      const slackPayload = payload as SlackWebhookPayload;
+      const slackHeaders = headers as WebhookHeaders;
+
+      // Verify webhook signature
+      const isValid = this.verifyWebhookSignature(slackPayload, slackHeaders);
+      if (!isValid) {
+        throw new Error('Invalid webhook signature');
+      }
+
+      // Handle URL verification challenge
+      if (slackPayload.type === 'url_verification') {
+        return { 
+          success: true, 
+          challenge: slackPayload.challenge 
+        };
+      }
+
+      // Handle event callbacks
+      if (slackPayload.type === 'event_callback' && slackPayload.event) {
+        const result = await this.processSlackEvent(slackPayload.event);
+        return {
+          success: result.success,
+          processedRecords: result.handled ? 1 : 0,
+          eventType: result.type
+        };
+      }
+
+      return { success: true, processedRecords: 0 };
+
+    } catch (error) {
+      console.error('[SlackProvider] Webhook processing failed:', error);
+      return {
+        success: false,
+        errors: [{
+          code: 'WEBHOOK_PROCESSING_ERROR',
+          message: error instanceof Error ? error.message : String(error)
+        }]
+      };
+    }
+  }
+
+  /**
+   * Create record in MindStream database
+   */
+  async createRecord(record: IntegrationRecord, entityType: string): Promise<OperationResult> {
+    try {
+      // Transform Slack data to MindStream format
+      const transformedRecord = this.transformRecord(record as unknown as SlackRecord, entityType);
+
+      // Store in database (implementation depends on your database service)
+      const result = await this.storeRecord(transformedRecord, entityType);
+
+      return {
+        success: true,
+        id: result.id,
+        created: true
+      };
+
+    } catch (error) {
+      console.error('[SlackProvider] Failed to create record:', error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
+  }
+
+  /**
+   * Update record in MindStream database
+   */
+  async updateRecord(record: IntegrationRecord, entityType: string, existingId: string): Promise<OperationResult> {
+    try {
+      const transformedRecord = this.transformRecord(record as unknown as SlackRecord, entityType);
+      (transformedRecord as any).id = existingId;
+
+      const result = await this.updateStoredRecord(transformedRecord, entityType);
+
+      return {
+        success: true,
+        id: result.id,
+        updated: true
+      };
+
+    } catch (error) {
+      console.error('[SlackProvider] Failed to update record:', error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
+  }
+
+  /**
+   * Delete record from MindStream database
+   */
+  async deleteRecord(id: string, entityType: string): Promise<OperationResult> {
+    try {
+      await this.deleteStoredRecord(id, entityType);
+
+      return {
+        success: true,
+        id,
+        deleted: true
+      };
+
+    } catch (error) {
+      console.error('[SlackProvider] Failed to delete record:', error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
+  }
+
+  /**
+   * Upsert record (create or update)
+   */
+  async upsertRecord(record: IntegrationRecord, entityType: string): Promise<OperationResult> {
+    try {
+      // For Slack, we'll try to update first, then create if not found
+      // This is simplified - in practice you'd check if the record exists
+      const result = await this.createRecord(record, entityType);
+      return result;
+    } catch (error) {
+      console.error('[SlackProvider] Failed to upsert record:', error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
+  }
+
+  /**
+   * Check if provider supports bulk operations
+   */
+  supportsBulkOperations(): boolean {
+    return false; // Slack doesn't support true bulk operations
+  }
+
+  /**
+   * Update provider configuration
+   */
+  updateConfig(newConfig: Record<string, unknown>): void {
+    // Update internal configuration
+    this.config = { ...this.config, ...newConfig };
+  }
+
+  /**
+   * Send message to Slack
+   */
+  async sendMessage(channel: string, text: string, options: Record<string, unknown> = {}): Promise<SendMessageResult> {
+    try {
+      const result = await this.makeApiCall('chat.postMessage', {
+        channel,
+        text,
+        ...options
+      });
+
+      return {
+        success: true,
+        timestamp: (result as any).ts,
+        channel: (result as any).channel
+      };
+
+    } catch (error) {
+      console.error('[SlackProvider] Failed to send message:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get channel information
+   */
+  async getChannelInfo(channelId: string): Promise<SlackChannel> {
+    const cacheKey = `channel:${channelId}`;
+    
+    // Check cache first
+    const cached = this.getFromCache(cacheKey);
+    if (cached) {
+      this.metrics.cacheHits++;
+      return cached as SlackChannel;
+    }
+
+    try {
+      const result = await this.makeApiCall('conversations.info', {
+        channel: channelId
+      });
+
+      const channelInfo = (result as any).channel;
+      this.setCache(cacheKey, channelInfo);
+      this.metrics.cacheMisses++;
+
+      return channelInfo;
+
+    } catch (error) {
+      console.error('[SlackProvider] Failed to get channel info:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get user information
+   */
+  async getUserInfo(userId: string): Promise<SlackUser> {
+    const cacheKey = `user:${userId}`;
+    
+    const cached = this.getFromCache(cacheKey);
+    if (cached) {
+      this.metrics.cacheHits++;
+      return cached as SlackUser;
+    }
+
+    try {
+      const result = await this.makeApiCall('users.info', {
+        user: userId
+      });
+
+      const userInfo = (result as any).user;
+      this.setCache(cacheKey, userInfo);
+      this.metrics.cacheMisses++;
+
+      return userInfo;
+
+    } catch (error) {
+      console.error('[SlackProvider] Failed to get user info:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Fetch changed messages since last sync
+   */
+  private async fetchChangedMessages(lastSyncTime: number, offset: number, limit: number): Promise<FetchResult> {
+    const channels = await this.fetchAllChannels();
+    const messages: SlackMessage[] = [];
+
+    for (const channel of channels.records) {
+      try {
+        // Convert timestamp to Slack format
+        const oldest = (lastSyncTime / 1000).toString();
+        
+        const result = await this.makeApiCall('conversations.history', {
+          channel: channel.id,
+          oldest,
+          limit: Math.min(limit, 200) // Slack API limit
+        });
+
+        for (const message of (result as any).messages) {
+          messages.push({
+            id: `${channel.id}_${message.ts}`,
+            type: 'message',
+            channel: channel.id,
+            user: message.user,
+            text: message.text,
+            timestamp: parseFloat(message.ts) * 1000,
+            raw: message
+          });
+        }
+
+      } catch (error) {
+        console.error(`[SlackProvider] Failed to fetch messages for channel ${channel.id}:`, error);
+        // Continue with other channels
+      }
+    }
+
+    return {
+      records: messages.sort((a, b) => b.timestamp - a.timestamp),
+      totalCount: messages.length
+    };
+  }
+
+  /**
+   * Fetch changed channels
+   */
+  private async fetchChangedChannels(lastSyncTime: number): Promise<FetchResult> {
+    // Slack doesn't provide channel modification timestamps, so we fetch all
+    return this.fetchAllChannels();
+  }
+
+  /**
+   * Fetch changed users
+   */
+  private async fetchChangedUsers(lastSyncTime: number): Promise<FetchResult> {
+    // Slack doesn't provide user modification timestamps, so we fetch all
+    return this.fetchAllUsers();
+  }
+
+  /**
+   * Fetch all channels
+   */
+  private async fetchAllChannels(): Promise<FetchResult> {
+    const cacheKey = 'all_channels';
+    const cached = this.getFromCache(cacheKey);
+    
+    if (cached) {
+      this.metrics.cacheHits++;
+      return cached as FetchResult;
+    }
+
+    try {
+      const channels: SlackChannel[] = [];
+      let cursor: string | undefined;
+
+      do {
+        const result = await this.makeApiCall('conversations.list', {
+          types: 'public_channel,private_channel',
+          cursor,
+          limit: 200
+        });
+
+        for (const channel of (result as any).channels) {
+          channels.push({
+            id: channel.id,
+            type: 'channel',
+            name: channel.name,
+            is_private: channel.is_private,
+            is_archived: channel.is_archived,
+            members: channel.num_members,
+            created: channel.created * 1000,
+            raw: channel
+          });
+        }
+
+        cursor = (result as any).response_metadata?.next_cursor;
+      } while (cursor);
+
+      const result = { records: channels, totalCount: channels.length };
+      this.setCache(cacheKey, result, 60000); // Cache for 1 minute
+      this.metrics.cacheMisses++;
+
+      return result;
+
+    } catch (error) {
+      console.error('[SlackProvider] Failed to fetch channels:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Fetch all users
+   */
+  private async fetchAllUsers(): Promise<FetchResult> {
+    const cacheKey = 'all_users';
+    const cached = this.getFromCache(cacheKey);
+    
+    if (cached) {
+      this.metrics.cacheHits++;
+      return cached as FetchResult;
+    }
+
+    try {
+      const users: SlackUser[] = [];
+      let cursor: string | undefined;
+
+      do {
+        const result = await this.makeApiCall('users.list', {
+          cursor,
+          limit: 200
+        });
+
+        for (const user of (result as any).members) {
+          if (!user.deleted && !user.is_bot) {
+            users.push({
+              id: user.id,
+              type: 'user',
+              name: user.name,
+              real_name: user.real_name,
+              email: user.profile?.email,
+              is_admin: user.is_admin,
+              is_owner: user.is_owner,
+              timezone: user.tz,
+              raw: user
+            });
+          }
+        }
+
+        cursor = (result as any).response_metadata?.next_cursor;
+      } while (cursor);
+
+      const result = { records: users, totalCount: users.length };
+      this.setCache(cacheKey, result, 300000); // Cache for 5 minutes
+      this.metrics.cacheMisses++;
+
+      return result;
+
+    } catch (error) {
+      console.error('[SlackProvider] Failed to fetch users:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Fetch recent messages from channels
+   */
+  private async fetchRecentMessages(channels: SlackRecord[], messageLimit: number): Promise<FetchResult> {
+    const messages: SlackMessage[] = [];
+
+    for (const channel of channels.slice(0, 10)) { // Limit to 10 channels for full sync
+      try {
+        const result = await this.makeApiCall('conversations.history', {
+          channel: channel.id,
+          limit: Math.min(messageLimit, 100)
+        });
+
+        for (const message of (result as any).messages) {
+          messages.push({
+            id: `${channel.id}_${message.ts}`,
+            type: 'message',
+            channel: channel.id,
+            user: message.user,
+            text: message.text,
+            timestamp: parseFloat(message.ts) * 1000,
+            raw: message
+          });
+        }
+
+      } catch (error) {
+        console.error(`[SlackProvider] Failed to fetch recent messages for channel ${channel.id}:`, error);
+      }
+    }
+
+    return {
+      records: messages.sort((a, b) => b.timestamp - a.timestamp),
+      totalCount: messages.length
+    };
+  }
+
+  /**
+   * Process Slack event from webhook
+   */
+  private async processSlackEvent(event: SlackEvent): Promise<ProcessingResult> {
+    try {
+      switch (event.type) {
+        case 'message':
+          return await this.handleMessageEvent(event);
+        case 'channel_created':
+          return await this.handleChannelCreatedEvent(event);
+        case 'channel_deleted':
+          return await this.handleChannelDeletedEvent(event);
+        case 'user_change':
+          return await this.handleUserChangeEvent(event);
+        default:
+          console.log(`[SlackProvider] Unhandled event type: ${event.type}`);
+          return { success: true, handled: false };
+      }
+    } catch (error) {
+      console.error('[SlackProvider] Event processing failed:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Handle message events
+   */
+  private async handleMessageEvent(event: SlackEvent): Promise<ProcessingResult> {
+    // Skip bot messages and system messages
+    if (event.bot_id || event.subtype) {
+      return { success: true, skipped: true };
+    }
+
+    const message: SlackMessage = {
+      id: `${event.channel}_${event.ts}`,
+      type: 'message',
+      channel: event.channel!,
+      user: event.user!,
+      text: event.text!,
+      timestamp: parseFloat(event.ts!) * 1000,
+      raw: event
+    };
+
+    const integrationRecord: IntegrationRecord = {
+      id: message.id,
+      type: message.type,
+      external_id: message.id,
+      data: message
+    };
+    await this.createRecord(integrationRecord, 'message');
+    
+    return { success: true, handled: true, type: 'message' };
+  }
+
+  /**
+   * Handle channel created events
+   */
+  private async handleChannelCreatedEvent(event: SlackEvent): Promise<ProcessingResult> {
+    const channel: SlackChannel = {
+      id: (event as any).channel.id,
+      type: 'channel',
+      name: (event as any).channel.name,
+      is_private: (event as any).channel.is_private,
+      created: (event as any).channel.created * 1000,
+      raw: (event as any).channel
+    };
+
+    const integrationRecord: IntegrationRecord = {
+      id: channel.id,
+      type: channel.type,
+      external_id: channel.id,
+      data: channel
+    };
+    await this.createRecord(integrationRecord, 'channel');
+    
+    // Invalidate channel cache
+    this.cache.delete('all_channels');
+    
+    return { success: true, handled: true, type: 'channel_created' };
+  }
+
+  /**
+   * Handle channel deleted events
+   */
+  private async handleChannelDeletedEvent(event: SlackEvent): Promise<ProcessingResult> {
+    // Mark channel as deleted in database
+    await this.deleteRecord((event as any).channel, 'channel');
+    
+    // Invalidate channel cache
+    this.cache.delete('all_channels');
+    
+    return { success: true, handled: true, type: 'channel_deleted' };
+  }
+
+  /**
+   * Handle user change events
+   */
+  private async handleUserChangeEvent(event: SlackEvent): Promise<ProcessingResult> {
+    const user: SlackUser = {
+      id: (event as any).user.id,
+      type: 'user',
+      name: (event as any).user.name,
+      real_name: (event as any).user.real_name,
+      email: (event as any).user.profile?.email,
+      raw: (event as any).user
+    };
+
+    const integrationRecord: IntegrationRecord = {
+      id: user.id,
+      type: user.type,
+      external_id: user.id,
+      data: user
+    };
+    await this.updateRecord(integrationRecord, 'user', (event as any).user.id);
+    
+    // Invalidate user cache
+    this.cache.delete('all_users');
+    this.cache.delete(`user:${(event as any).user.id}`);
+    
+    return { success: true, handled: true, type: 'user_change' };
+  }
+
+  /**
+   * Verify webhook signature
+   */
+  private verifyWebhookSignature(payload: SlackWebhookPayload, headers: WebhookHeaders): boolean {
+    const signature = headers['x-slack-signature'];
+    const timestamp = headers['x-slack-request-timestamp'];
+    
+    if (!signature || !timestamp) {
+      return false;
+    }
+
+    const signingSecret = this.config.webhookSecret;
+    const baseString = `v0:${timestamp}:${JSON.stringify(payload)}`;
+    const expectedSignature = 'v0=' + crypto
+      .createHmac('sha256', signingSecret)
+      .update(baseString)
+      .digest('hex');
+
+    return crypto.timingSafeEqual(
+      Buffer.from(expectedSignature),
+      Buffer.from(signature)
+    );
+  }
+
+  /**
+   * Convert SlackRecord to IntegrationRecord
+   */
+  private convertToIntegrationRecord = (record: SlackRecord): IntegrationRecord => {
+    return {
+      id: record.id,
+      type: record.type,
+      external_id: record.id,
+      data: record,
+      metadata: {
+        created_at: Date.now(),
+        updated_at: Date.now(),
+        source: 'slack',
+        version: '1.0'
+      }
+    };
+  }
+
+  /**
+   * Transform record to MindStream format
+   */
+  private transformRecord(record: SlackRecord, entityType: string): TransformedRecord {
+    // Apply data transformation based on schema and entity type
+    const transformed: TransformedRecord = {
+      external_id: record.id,
+      entity_type: entityType,
+      source: 'slack',
+      data: record,
+      created_at: Date.now(),
+      updated_at: Date.now()
+    };
+
+    // Apply specific transformations based on entity type
+    switch (entityType) {
+      case 'message':
+        const message = record as SlackMessage;
+        transformed.content = message.text;
+        transformed.channel_id = message.channel;
+        transformed.user_id = message.user;
+        transformed.timestamp = message.timestamp;
+        break;
+      case 'channel':
+        const channel = record as SlackChannel;
+        transformed.name = channel.name;
+        transformed.is_private = channel.is_private;
+        break;
+      case 'user':
+        const user = record as SlackUser;
+        transformed.username = user.name;
+        transformed.display_name = user.real_name;
+        transformed.email = user.email;
+        break;
+    }
+
+    return transformed;
+  }
+
+  /**
+   * Make API call with rate limiting and error handling
+   */
+  private async makeApiCall(method: string, args: Record<string, unknown> = {}): Promise<unknown> {
+    this.lastActivity = Date.now();
+    
+    // Check rate limits
+    await this.checkRateLimit();
+
+    try {
+      this.metrics.apiCalls++;
+      // Use Slack WebClient API with proper method routing
+      const [namespace, methodName] = method.split('.');
+      const apiMethod = namespace ? (this.client as any)[namespace]?.[methodName] : (this.client as any)[method];
+      if (!apiMethod) {
+        throw new Error(`Unknown Slack API method: ${method}`);
+      }
+      const result = await apiMethod(args);
+      return result;
+    } catch (error: any) {
+      this.metrics.errors++;
+      
+      if (error.code === 'ratelimited') {
+        this.metrics.rateLimitHits++;
+        const retryAfter = error.retryAfter || 60;
+        console.log(`[SlackProvider] Rate limited, waiting ${retryAfter} seconds`);
+        await this.sleep(retryAfter * 1000);
+        return this.makeApiCall(method, args); // Retry
+      }
+      
+      throw error;
+    }
+  }
+
+  /**
+   * Check and enforce rate limits
+   */
+  private async checkRateLimit(): Promise<void> {
+    const now = Date.now();
+    const windowElapsed = now - this.rateLimitState.windowStart;
+
+    // Reset window if it's expired
+    if (windowElapsed >= this.rateLimitState.windowDuration) {
+      this.rateLimitState.requests = 0;
+      this.rateLimitState.windowStart = now;
+    }
+
+    // Check if we're at the limit
+    const limit = this.providerConfig.rateLimits.api_calls_per_minute;
+    if (this.rateLimitState.requests >= limit) {
+      const sleepTime = this.rateLimitState.windowDuration - windowElapsed;
+      console.log(`[SlackProvider] Rate limit reached, sleeping for ${sleepTime}ms`);
+      await this.sleep(sleepTime);
+      
+      // Reset after sleeping
+      this.rateLimitState.requests = 0;
+      this.rateLimitState.windowStart = Date.now();
+    }
+
+    this.rateLimitState.requests++;
+  }
+
+  /**
+   * Cache management
+   */
+  private getFromCache(key: string): unknown | null {
+    const cached = this.cache.get(key);
+    if (cached && Date.now() - cached.timestamp < cached.timeout) {
+      return cached.data;
+    }
+    return null;
+  }
+
+  private setCache(key: string, data: unknown, timeout?: number): void {
+    this.cache.set(key, {
+      data,
+      timestamp: Date.now(),
+      timeout: timeout || this.cacheTimeout
+    });
+  }
+
+  /**
+   * Sleep utility
+   */
+  private sleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  /**
+   * Get provider metrics
+   */
+  getMetrics(): ProviderMetrics {
+    return {
+      apiCalls: this.metrics.apiCalls,
+      cacheHits: this.metrics.cacheHits,
+      cacheMisses: this.metrics.cacheMisses,
+      errors: this.metrics.errors,
+      rateLimitHits: this.metrics.rateLimitHits,
+      averageResponseTime: 0, // Would need to track this
+      lastActivity: this.lastActivity,
+      customMetrics: {
+        cacheSize: this.cache.size,
+        rateLimitRequests: this.rateLimitState.requests
+      }
+    };
+  }
+
+  /**
+   * Cleanup resources
+   */
+  cleanup(): void {
+    this.cache.clear();
+  }
+
+  // Placeholder methods for database operations (implement based on your database service)
+  private async storeRecord(record: TransformedRecord, entityType: string): Promise<{ id: string }> {
+    // Implementation depends on your database service
+    throw new Error('storeRecord method must be implemented');
+  }
+
+  private async updateStoredRecord(record: TransformedRecord, entityType: string): Promise<{ id: string }> {
+    // Implementation depends on your database service
+    throw new Error('updateStoredRecord method must be implemented');
+  }
+
+  private async deleteStoredRecord(id: string, entityType: string): Promise<void> {
+    // Implementation depends on your database service
+    throw new Error('deleteStoredRecord method must be implemented');
+  }
+}
+
+// =============================================================================
+// Default Export
+// =============================================================================
+
+export default SlackProvider;

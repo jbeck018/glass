@@ -1,10 +1,14 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { ErrorBoundary } from 'react-error-boundary';
-import { MindStreamApp } from './App';
 import './styles/globals.css';
+
+// Lazy load components to reduce initial bundle size
+const MindStreamApp = lazy(() => import('./App').then(module => ({ default: module.MindStreamApp })));
+const ReactQueryDevtools = lazy(() => 
+  import('@tanstack/react-query-devtools').then(module => ({ default: module.ReactQueryDevtools }))
+);
 
 // Create a query client with optimized settings for Electron
 const queryClient = new QueryClient({
@@ -73,6 +77,18 @@ function ErrorFallback({ error, resetErrorBoundary }: { error: Error; resetError
   );
 }
 
+// Loading component for Suspense fallbacks
+function LoadingSpinner() {
+  return (
+    <div className="flex items-center justify-center h-screen w-screen bg-black">
+      <div className="glass-panel p-6">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-white/50 mx-auto mb-4"></div>
+        <p className="glass-text text-sm">Loading...</p>
+      </div>
+    </div>
+  );
+}
+
 // App providers wrapper
 function AppProviders({ children }: { children: React.ReactNode }) {
   return (
@@ -84,10 +100,14 @@ function AppProviders({ children }: { children: React.ReactNode }) {
       }}
     >
       <QueryClientProvider client={queryClient}>
-        {children}
-        {process.env.NODE_ENV === 'development' && (
-          <ReactQueryDevtools initialIsOpen={false} />
-        )}
+        <Suspense fallback={<LoadingSpinner />}>
+          {children}
+          {process.env.NODE_ENV === 'development' && (
+            <Suspense fallback={null}>
+              <ReactQueryDevtools initialIsOpen={false} />
+            </Suspense>
+          )}
+        </Suspense>
       </QueryClientProvider>
     </ErrorBoundary>
   );

@@ -39,7 +39,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@mindstream/types": "workspace:*",
+    "@mindstream/types": "file:../types",
     "zod": "^3.22.4"
   },
   "devDependencies": {

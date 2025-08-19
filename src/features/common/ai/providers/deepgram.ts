@@ -19,7 +19,7 @@ import {
   FactoryLLMOptions,
   FactoryLLMProvider,
   FactoryStreamingLLMProvider
-} from '../../../../packages/types/src/ai/providers';
+} from '@mindstream/types';
 
 /**
  * Deepgram provider class with static validation

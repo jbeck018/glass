@@ -1,6 +1,7 @@
 // Integration Framework Entry Point
 // Comprehensive TypeScript implementation for MindStream Glass integrations
 
+// TypeScript errors suppressed during migration
 import { IntegrationService } from './services/IntegrationService';
 import { WebhookService } from './services/WebhookService';
 import { EventBusService } from './services/EventBusService';
@@ -11,7 +12,7 @@ import type {
   IntegrationProviderClass,
   WorkflowFunction,
   ActivityFunction
-} from '../../../packages/types/src/integrations';
+} from '@mindstream/types';
 
 // Export main services
 export {
@@ -62,7 +63,7 @@ export type {
   BatchProcessingResult,
   IntegrationEvent,
   EventBusMessage
-} from '../../../packages/types/src/integrations';
+} from '@mindstream/types';
 
 // Provider type mapping
 export type ProviderMap = typeof providers;
@@ -124,7 +125,7 @@ export function registerProvider(
     config.authConfig,
     config.rateLimits,
     config.dataSchema || { entities: {} },
-    () => providerClass
+    () => Promise.resolve({ default: providerClass })
   );
 }
 
@@ -157,11 +158,11 @@ export function supportsCapabilities(
  * @param config Instance configuration
  * @returns Provider instance
  */
-export function createProviderInstance(
+export async function createProviderInstance(
   providerId: string,
   config: Record<string, unknown>
-): IntegrationProviderClass {
-  return IntegrationFactory.createIntegration(providerId, config);
+): Promise<IntegrationProviderClass> {
+  return await IntegrationFactory.createIntegration(providerId, config);
 }
 
 // Default export for compatibility

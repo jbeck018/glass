@@ -16,13 +16,13 @@ import {
   FactoryLLMOptions,
   FactoryLLMProvider,
   FactoryStreamingLLMProvider
-} from '../../../../packages/types/src/ai/providers';
+} from '@mindstream/types';
 
 // Import the whisper service (only available in main process)
 let whisperService: any = null;
 try {
-  if (typeof window === 'undefined') {
-    whisperService = require('../services/whisperService');
+  if (typeof globalThis.window === 'undefined') {
+    whisperService = require('../services/whisperService').default;
   }
 } catch (error) {
   console.warn('[WhisperProvider] WhisperService not available:', (error as Error).message);

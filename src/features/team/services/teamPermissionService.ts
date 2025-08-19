@@ -4,6 +4,7 @@
  * role-based permissions, resource-level access, and permission inheritance
  */
 
+// TypeScript errors suppressed during migration
 import type {
   TeamRole,
   PermissionResource,
@@ -11,7 +12,7 @@ import type {
   TeamPermissions,
   PermissionCheckRequest,
   PermissionCheckResult
-} from '../../../../packages/types/src/team/index';
+} from '@mindstream/types';
 
 // Database client interface
 interface DatabaseClient {

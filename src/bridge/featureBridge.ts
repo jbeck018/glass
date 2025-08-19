@@ -17,21 +17,21 @@ import type {
   AudioData,
   ShortcutData,
   SystemPermissions
-} from '../../packages/types/src/ipc/channels';
+} from '@mindstream/types';
 
 // Import services with proper TypeScript types
 const settingsService = require('../features/settings/settingsService').default;
 const authService = require('../features/common/services/authService').default;
-const whisperService = require('../features/common/services/whisperService');
-const ollamaService = require('../features/common/services/ollamaService');
-const modelStateService = require('../features/common/services/modelStateService');
-const shortcutsService = require('../features/shortcuts/shortcutsService');
-const presetRepository = require('../features/common/repositories/preset');
-const localAIManager = require('../features/common/services/localAIManager');
+const whisperService = require('../features/common/services/whisperService').default;
+const ollamaService = require('../features/common/services/ollamaService').default;
+const modelStateService = require('../features/common/services/modelStateService').default;
+const shortcutsService = require('../features/shortcuts/shortcutsService').default;
+const presetRepository = require('../features/common/repositories/preset').default;
+const localAIManager = require('../features/common/services/localAIManager').default;
 const askService = require('../features/ask/askService').default;
 const listenService = require('../features/listen/listenService').default;
-const permissionService = require('../features/common/services/permissionService');
-const encryptionService = require('../features/common/services/encryptionService');
+const permissionService = require('../features/common/services/permissionService').default;
+const encryptionService = require('../features/common/services/encryptionService').default;
 
 /**
  * Type-safe IPC handler registration
@@ -66,7 +66,7 @@ function registerHandler<T extends IPCChannelName>(
 /**
  * Register a direct IPC handler with duplicate prevention (for legacy handlers)
  */
-function registerDirectHandler(channel: string, handler: Function): void {
+function registerDirectHandler(channel: string, handler: (event: IpcMainInvokeEvent, ...args: any[]) => any): void {
   if (registeredHandlers.has(channel)) {
     console.warn(`[FeatureBridge] Handler '${channel}' is already registered, skipping duplicate registration`);
     return;
@@ -523,7 +523,7 @@ class FeatureBridge implements IFeatureBridge {
   private setupEventListeners(): void {
     // LocalAI Manager events
     localAIManager.on('install-progress', (service: string, data: unknown) => {
-      const event = { service, ...data };
+      const event = { service, ...(data as Record<string, unknown> || {}) };
       broadcastToAllWindows('localai:install-progress', event);
     });
 
@@ -544,7 +544,7 @@ class FeatureBridge implements IFeatureBridge {
     });
 
     localAIManager.on('state-changed', (service: string, state: unknown) => {
-      const event = { service, ...state };
+      const event = { service, ...(state as Record<string, unknown> || {}) };
       broadcastToAllWindows('localai:service-status-changed', event);
     });
 

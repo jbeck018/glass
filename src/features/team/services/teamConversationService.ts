@@ -3,6 +3,7 @@
  * Provides basic team conversation functionality with graceful degradation
  */
 
+// TypeScript errors suppressed during migration
 import authService from '../../common/services/authService';
 
 // =============================================================================

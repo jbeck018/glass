@@ -1,0 +1,417 @@
+name: Release Pipeline
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      version_type:
+        description: 'Version bump type'
+        required: true
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - prerelease
+      dry_run:
+        description: 'Dry run (no actual release)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '18'
+  ELECTRON_CACHE: ~/.cache/electron
+  ELECTRON_BUILDER_CACHE: ~/.cache/electron-builder
+
+jobs:
+  prepare-release:
+    name: Prepare Release
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      should_release: ${{ steps.version.outputs.should_release }}
+      
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Configure Git
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+
+      - name: Determine version and create tag
+        id: version
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            # Manual release - bump version
+            if [[ "${{ inputs.dry_run }}" == "true" ]]; then
+              echo "🏃 Dry run mode - no actual version bump"
+              CURRENT_VERSION=$(node -p "require('./package.json').version")
+              echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+              echo "tag=v$CURRENT_VERSION" >> $GITHUB_OUTPUT
+              echo "should_release=false" >> $GITHUB_OUTPUT
+            else
+              echo "📦 Bumping ${{ inputs.version_type }} version"
+              npm version ${{ inputs.version_type }} --no-git-tag-version
+              NEW_VERSION=$(node -p "require('./package.json').version")
+              
+              # Update version in sub-packages
+              cd apps/electron-main && npm version $NEW_VERSION --no-git-tag-version && cd ../..
+              cd apps/electron-renderer && npm version $NEW_VERSION --no-git-tag-version && cd ../..
+              cd mindstream_web && npm version $NEW_VERSION --no-git-tag-version && cd ..
+              
+              # Commit and tag
+              git add .
+              git commit -m "chore: bump version to $NEW_VERSION"
+              git tag "v$NEW_VERSION"
+              git push origin main
+              git push origin "v$NEW_VERSION"
+              
+              echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+              echo "tag=v$NEW_VERSION" >> $GITHUB_OUTPUT
+              echo "should_release=true" >> $GITHUB_OUTPUT
+            fi
+          else
+            # Tag-triggered release
+            TAG_NAME=${GITHUB_REF#refs/tags/}
+            VERSION=${TAG_NAME#v}
+            echo "🏷️ Release triggered by tag: $TAG_NAME"
+            echo "version=$VERSION" >> $GITHUB_OUTPUT
+            echo "tag=$TAG_NAME" >> $GITHUB_OUTPUT
+            echo "should_release=true" >> $GITHUB_OUTPUT
+          fi
+
+  build-matrix:
+    name: Build ${{ matrix.os }}
+    needs: prepare-release
+    if: needs.prepare-release.outputs.should_release == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            arch: x64
+            build_command: npm run build:all && npx electron-builder --linux --x64 --publish never
+            artifact_pattern: 'dist/*.{AppImage,deb,rpm,tar.gz}'
+            
+          - os: windows-latest
+            platform: win32
+            arch: x64
+            build_command: npm run build:all && npx electron-builder --win --x64 --publish never
+            artifact_pattern: 'dist/*.{exe,msi,nsis,zip}'
+            
+          - os: macos-latest
+            platform: darwin
+            arch: x64
+            build_command: npm run build:all && npx electron-builder --mac --x64 --publish never
+            artifact_pattern: 'dist/*.{dmg,zip,pkg}'
+            
+          - os: macos-latest
+            platform: darwin
+            arch: arm64
+            build_command: npm run build:all && npx electron-builder --mac --arm64 --publish never
+            artifact_pattern: 'dist/*.{dmg,zip,pkg}'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare-release.outputs.tag }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # Platform-specific setup
+      - name: Setup Python (Windows)
+        if: matrix.platform == 'win32'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Windows Build Tools
+        if: matrix.platform == 'win32'
+        run: |
+          npm install -g windows-build-tools --vs2015
+        continue-on-error: true
+
+      - name: Setup macOS certificates
+        if: matrix.platform == 'darwin'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$CSC_LINK" ]]; then
+            echo "🔐 Setting up code signing certificates"
+            echo $CSC_LINK | base64 --decode > certificate.p12
+            security create-keychain -p actions build.keychain
+            security default-keychain -s build.keychain
+            security unlock-keychain -p actions build.keychain
+            security import certificate.p12 -k build.keychain -P $CSC_KEY_PASSWORD -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k actions build.keychain
+            rm certificate.p12
+          else
+            echo "⚠️ No code signing certificates configured"
+          fi
+
+      - name: Cache dependencies and Electron
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/electron
+            ~/.cache/electron-builder
+            node_modules
+            apps/*/node_modules
+            mindstream_web/node_modules
+          key: ${{ runner.os }}-release-deps-${{ hashFiles('**/package-lock.json', '**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-release-deps-
+            ${{ runner.os }}-deps-
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          cd mindstream_web && npm ci && cd ..
+          cd apps/electron-main && npm ci && cd ../..
+          cd apps/electron-renderer && npm ci && cd ../..
+
+      - name: Build application
+        run: ${{ matrix.build_command }}
+        env:
+          # Code signing environment variables
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Windows signing
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          # Build environment
+          NODE_ENV: production
+          ELECTRON_CACHE: ${{ env.ELECTRON_CACHE }}
+          ELECTRON_BUILDER_CACHE: ${{ env.ELECTRON_BUILDER_CACHE }}
+
+      - name: List build outputs
+        run: |
+          echo "📦 Build artifacts for ${{ matrix.platform }}-${{ matrix.arch }}:"
+          ls -la dist/ || echo "No dist directory found"
+          du -sh dist/* 2>/dev/null || echo "No files in dist"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mindstream-glass-${{ matrix.platform }}-${{ matrix.arch }}-${{ needs.prepare-release.outputs.version }}
+          path: |
+            dist/*.exe
+            dist/*.msi
+            dist/*.dmg
+            dist/*.pkg
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+            dist/*.tar.gz
+            dist/*.zip
+          retention-days: 30
+
+      - name: Generate checksums
+        run: |
+          cd dist
+          for file in *.{exe,msi,dmg,pkg,AppImage,deb,rpm,tar.gz,zip} 2>/dev/null; do
+            if [[ -f "$file" ]]; then
+              if command -v sha256sum >/dev/null; then
+                sha256sum "$file" >> checksums.txt
+              elif command -v shasum >/dev/null; then
+                shasum -a 256 "$file" >> checksums.txt
+              fi
+            fi
+          done
+          cat checksums.txt 2>/dev/null || echo "No checksums generated"
+
+      - name: Upload checksums
+        uses: actions/upload-artifact@v4
+        if: hashFiles('dist/checksums.txt') != ''
+        with:
+          name: checksums-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/checksums.txt
+          retention-days: 30
+
+  create-release:
+    name: Create GitHub Release
+    needs: [prepare-release, build-matrix]
+    runs-on: ubuntu-latest
+    if: needs.prepare-release.outputs.should_release == 'true'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare-release.outputs.tag }}
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts/
+
+      - name: Organize release files
+        run: |
+          mkdir -p release-files
+          find release-artifacts/ -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.pkg" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.tar.gz" -o -name "*.zip" \) -exec cp {} release-files/ \;
+          find release-artifacts/ -name "checksums.txt" -exec cat {} \; > release-files/checksums.txt
+          
+          echo "📋 Release files:"
+          ls -la release-files/
+
+      - name: Generate release notes
+        id: release_notes
+        run: |
+          VERSION="${{ needs.prepare-release.outputs.version }}"
+          TAG="${{ needs.prepare-release.outputs.tag }}"
+          
+          cat > release_notes.md << EOF
+          # MindStream Glass $VERSION
+          
+          ## What's New
+          
+          This release includes the latest features and improvements to MindStream Glass.
+          
+          ## Downloads
+          
+          ### Windows
+          - **Installer**: \`MindStream Glass Setup $VERSION.exe\`
+          - **Portable**: \`MindStream Glass $VERSION win.zip\`
+          
+          ### macOS
+          - **DMG**: \`MindStream Glass-$VERSION.dmg\`
+          - **PKG**: \`MindStream Glass-$VERSION.pkg\`
+          
+          ### Linux
+          - **AppImage**: \`MindStream Glass-$VERSION.AppImage\`
+          - **DEB**: \`mindstream-glass_$VERSION_amd64.deb\`
+          - **RPM**: \`mindstream-glass-$VERSION.x86_64.rpm\`
+          
+          ## Installation
+          
+          1. Download the appropriate installer for your platform
+          2. Run the installer and follow the setup instructions
+          3. Launch MindStream Glass from your applications menu
+          
+          ## Verification
+          
+          All downloads include SHA256 checksums for verification. See \`checksums.txt\` for details.
+          
+          ## Support
+          
+          - 📖 [Documentation](https://github.com/mindstream-team/glass/wiki)
+          - 🐛 [Report Issues](https://github.com/mindstream-team/glass/issues)
+          - 💬 [Community Discussions](https://github.com/mindstream-team/glass/discussions)
+          
+          EOF
+          
+          echo "Generated release notes for $TAG"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare-release.outputs.tag }}
+          name: MindStream Glass ${{ needs.prepare-release.outputs.version }}
+          body_path: release_notes.md
+          files: release-files/*
+          draft: false
+          prerelease: ${{ contains(needs.prepare-release.outputs.version, '-') }}
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update release statistics
+        run: |
+          echo "🎉 Successfully created release ${{ needs.prepare-release.outputs.tag }}"
+          echo "📊 Release contains $(ls -1 release-files/ | wc -l) files"
+          echo "💾 Total size: $(du -sh release-files/ | cut -f1)"
+
+  post-release:
+    name: Post-Release Tasks
+    needs: [prepare-release, create-release]
+    runs-on: ubuntu-latest
+    if: needs.prepare-release.outputs.should_release == 'true'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Notify team (placeholder)
+        run: |
+          echo "🚀 Release ${{ needs.prepare-release.outputs.tag }} is now available!"
+          echo "📦 Download: https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare-release.outputs.tag }}"
+          # Add actual notification logic here (Slack, Discord, email, etc.)
+
+      - name: Update documentation (placeholder)
+        run: |
+          echo "📚 Consider updating documentation for version ${{ needs.prepare-release.outputs.version }}"
+          # Add documentation update logic here
+
+      - name: Clean up old prereleases (optional)
+        run: |
+          echo "🧹 Cleanup old prereleases if needed"
+          # Add cleanup logic for old prerelease artifacts
+
+  # Rollback job in case of critical issues
+  rollback:
+    name: Emergency Rollback
+    runs-on: ubuntu-latest
+    if: failure() && needs.prepare-release.outputs.should_release == 'true'
+    needs: [prepare-release, build-matrix, create-release]
+    when: manual
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Delete problematic release
+        run: |
+          echo "🚨 Initiating emergency rollback for ${{ needs.prepare-release.outputs.tag }}"
+          # gh release delete ${{ needs.prepare-release.outputs.tag }} --yes
+          # git push --delete origin ${{ needs.prepare-release.outputs.tag }}
+          echo "⚠️ Manual intervention required - check the release"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

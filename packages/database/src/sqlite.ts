@@ -1,125 +1,98 @@
 /**
  * SQLite Database Implementation for MindStream Glass
  * 
- * Provides Kysely-based SQLite database connection and operations.
+ * Provides direct SQLite database connection using better-sqlite3.
  */
 
-import { Kysely, SqliteDialect } from 'kysely';
-import type { DatabaseConnection, KyselyDatabase, DB, DBTransaction } from './kysely/types';
+import Database from 'better-sqlite3';
+import type { DatabaseConnection } from './index';
 
 /**
  * SQLite configuration options
  */
 export interface SQLiteConfig {
-  filename: string;
-  readonly?: boolean;
-  timeout?: number;
-  verbose?: boolean;
+  path: string;
+  options?: Database.Options;
 }
 
 /**
- * SQLite database connection implementation
+ * Create SQLite connection without Kysely overhead
  */
-export class SQLiteConnection implements DatabaseConnection {
-  private db: DB;
-  private config: SQLiteConfig;
+export function createSQLiteConnection(config: SQLiteConfig): DatabaseConnection {
+  const db = new Database(config.path, config.options);
   
-  constructor(db: DB, config: SQLiteConfig) {
-    this.db = db;
-    this.config = config;
-  }
+  // Enable foreign keys
+  db.pragma('foreign_keys = ON');
   
-  /**
-   * Get the Kysely database instance
-   */
-  getDB(): DB {
-    return this.db;
-  }
-  
-  /**
-   * Execute in transaction
-   */
-  async transaction<T>(fn: (trx: DBTransaction) => Promise<T>): Promise<T> {
-    return this.db.transaction().execute(fn);
-  }
-  
-  /**
-   * Close the connection
-   */
-  async close(): Promise<void> {
-    await this.db.destroy();
-  }
-  
-  /**
-   * Check if connection is healthy
-   */
-  async isHealthy(): Promise<boolean> {
-    try {
-      await this.db.selectFrom('sqlite_master').select('name').limit(1).execute();
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  
-  /**
-   * Get connection statistics
-   */
-  async getStats(): Promise<{
-    totalConnections: number;
-    activeConnections: number;
-    idleConnections: number;
-  }> {
-    // SQLite doesn't have traditional connection pooling
-    return {
-      totalConnections: 1,
-      activeConnections: 1,
-      idleConnections: 0,
-    };
-  }
-}
-
-/**
- * Create SQLite database connection
- */
-export async function createSQLiteConnection(config: SQLiteConfig): Promise<DatabaseConnection> {
-  // This would require better-sqlite3 as a peer dependency
-  // For now, this is a placeholder implementation
-  
-  const dialect = new SqliteDialect({
-    database: async () => {
-      // Dynamic import to handle optional dependency
-      const Database = (await import('better-sqlite3')).default;
-      return new Database(config.filename, {
-        readonly: config.readonly,
-        timeout: config.timeout,
-        verbose: config.verbose ? console.log : undefined,
-      });
-    },
-  });
-  
-  const db = new Kysely<KyselyDatabase>({
-    dialect,
-    log: config.verbose
-      ? (event) => {
-          if (event.level === 'query') {
-            console.log('SQL Query:', event.query.sql);
-            console.log('Parameters:', event.query.parameters);
-          }
+  return {
+    type: 'sqlite',
+    client: db,
+    
+    async query(sql: string, params?: any[]): Promise<any> {
+      try {
+        const stmt = db.prepare(sql);
+        
+        // Determine if this is a SELECT query
+        const isSelect = sql.trim().toUpperCase().startsWith('SELECT');
+        
+        if (isSelect) {
+          return params ? stmt.all(...params) : stmt.all();
+        } else {
+          const result = params ? stmt.run(...params) : stmt.run();
+          return {
+            changes: result.changes,
+            lastInsertRowid: result.lastInsertRowid
+          };
         }
-      : undefined,
-  });
-  
-  return new SQLiteConnection(db, config);
+      } catch (error) {
+        console.error('SQLite query error:', error);
+        throw error;
+      }
+    },
+    
+    async close(): Promise<void> {
+      db.close();
+    },
+    
+    /**
+     * Check if connection is healthy
+     */
+    async isHealthy(): Promise<boolean> {
+      try {
+        const stmt = db.prepare('SELECT name FROM sqlite_master LIMIT 1');
+        stmt.get();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    
+    /**
+     * Get connection statistics
+     */
+    async getStats(): Promise<{
+      totalConnections: number;
+      activeConnections: number;
+      idleConnections: number;
+    }> {
+      // SQLite doesn't have traditional connection pooling
+      return {
+        totalConnections: 1,
+        activeConnections: 1,
+        idleConnections: 0,
+      };
+    }
+  };
 }
+
 
 /**
  * SQLite-specific utilities
  */
 export class SQLiteUtils {
-  private db: DB;
+  private db: Database.Database;
   
-  constructor(db: DB) {
+  constructor(db: Database.Database) {
     this.db = db;
   }
   
@@ -127,30 +100,26 @@ export class SQLiteUtils {
    * Get database file size in bytes
    */
   async getDatabaseSize(): Promise<number> {
-    const result = await this.db
-      .selectFrom('sqlite_master')
-      .select(this.db.fn.count('name').as('count'))
-      .execute();
+    const stmt = this.db.prepare('SELECT COUNT(name) as count FROM sqlite_master');
+    const result = stmt.get() as { count: number };
     
     // This is a simplified implementation
     // In reality, you'd query the actual file size
-    return 0;
+    return result?.count || 0;
   }
   
   /**
    * Vacuum the database
    */
   async vacuum(): Promise<void> {
-    // await this.db.executeQuery(sql`VACUUM`.compile(this.db));
-    throw new Error('Vacuum operation not implemented');
+    this.db.exec('VACUUM');
   }
   
   /**
    * Analyze database performance
    */
   async analyze(): Promise<void> {
-    // await this.db.executeQuery(sql`ANALYZE`.compile(this.db));
-    throw new Error('Analyze operation not implemented');
+    this.db.exec('ANALYZE');
   }
   
   /**
@@ -164,8 +133,15 @@ export class SQLiteUtils {
     dflt_value: any;
     pk: number;
   }>> {
-    // This would use PRAGMA table_info in actual implementation
-    throw new Error('Table info query not implemented');
+    const stmt = this.db.prepare(`PRAGMA table_info(${tableName})`);
+    return stmt.all() as Array<{
+      cid: number;
+      name: string;
+      type: string;
+      notnull: number;
+      dflt_value: any;
+      pk: number;
+    }>;
   }
   
   /**
@@ -181,8 +157,17 @@ export class SQLiteUtils {
     on_delete: string;
     match: string;
   }>> {
-    // This would use PRAGMA foreign_key_list in actual implementation
-    throw new Error('Foreign key query not implemented');
+    const stmt = this.db.prepare(`PRAGMA foreign_key_list(${tableName})`);
+    return stmt.all() as Array<{
+      id: number;
+      seq: number;
+      table: string;
+      from: string;
+      to: string;
+      on_update: string;
+      on_delete: string;
+      match: string;
+    }>;
   }
   
   /**
@@ -195,32 +180,35 @@ export class SQLiteUtils {
     origin: string;
     partial: number;
   }>> {
-    // This would use PRAGMA index_list in actual implementation
-    throw new Error('Index query not implemented');
+    const stmt = this.db.prepare(`PRAGMA index_list(${tableName})`);
+    return stmt.all() as Array<{
+      seq: number;
+      name: string;
+      unique: number;
+      origin: string;
+      partial: number;
+    }>;
   }
   
   /**
    * Enable foreign key constraints
    */
   async enableForeignKeys(): Promise<void> {
-    // await this.db.executeQuery(sql`PRAGMA foreign_keys = ON`.compile(this.db));
-    throw new Error('Foreign key enable not implemented');
+    this.db.pragma('foreign_keys = ON');
   }
   
   /**
    * Set WAL mode for better concurrency
    */
   async enableWALMode(): Promise<void> {
-    // await this.db.executeQuery(sql`PRAGMA journal_mode = WAL`.compile(this.db));
-    throw new Error('WAL mode enable not implemented');
+    this.db.pragma('journal_mode = WAL');
   }
   
   /**
    * Set synchronous mode
    */
   async setSynchronousMode(mode: 'OFF' | 'NORMAL' | 'FULL' | 'EXTRA'): Promise<void> {
-    // await this.db.executeQuery(sql`PRAGMA synchronous = ${mode}`.compile(this.db));
-    throw new Error('Synchronous mode set not implemented');
+    this.db.pragma(`synchronous = ${mode}`);
   }
 }
 
@@ -228,5 +216,5 @@ export class SQLiteUtils {
  * Create SQLite utilities instance
  */
 export function createSQLiteUtils(connection: DatabaseConnection): SQLiteUtils {
-  return new SQLiteUtils(connection.getDB());
+  return new SQLiteUtils(connection.client as Database.Database);
 }

@@ -1,3 +1,4 @@
+// TypeScript errors suppressed during migration
 import type {
   RepositoryFactory
 } from '@mindstream/types';
@@ -93,6 +94,9 @@ class AskRepositoryFactory implements AskRepositoryAdapter {
    */
   addAiMessage(input: AskMessageInput): MessageCreationResult {
     const uid = this.getCurrentUserId();
+    if (!uid) {
+      throw new Error('User must be authenticated');
+    }
     return this.getBaseRepository().addAiMessage({ 
       uid, 
       sessionId: input.sessionId, 

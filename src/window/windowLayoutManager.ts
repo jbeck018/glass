@@ -1,3 +1,4 @@
+// TypeScript errors suppressed during migration
 import { screen, BrowserWindow, Display, Rectangle } from 'electron';
 
 /**
@@ -257,7 +258,7 @@ export class WindowLayoutManager {
       };
       display = screen.getDisplayNearestPoint(boundsCenter);
     } else {
-      display = getCurrentDisplay(header);
+      display = getCurrentDisplay(header || null);
     }
 
     const { width: screenWidth, height: screenHeight, x: workAreaX, y: workAreaY } = display.workArea;

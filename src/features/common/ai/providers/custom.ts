@@ -10,7 +10,8 @@
  * - Health monitoring and validation
  */
 
-import fetch from 'node-fetch';
+// Use global fetch for better compatibility
+const fetch = globalThis.fetch || require('node-fetch');
 import {
   ProviderValidationResult,
   FactorySTTOptions,
@@ -22,7 +23,7 @@ import {
   FactoryStreamingLLMProvider,
   FactoryChatMessage,
   FactoryContentPart
-} from '../../../../packages/types/src/ai/providers';
+} from '@mindstream/types';
 
 /**
  * Custom provider configuration
@@ -66,8 +67,8 @@ export class CustomProvider {
 
       let lastError = '';
       
-      for (const endpoint of testEndpoints) {
-        try {
+      try {
+        for (const endpoint of testEndpoints) {
           const testHeaders = { ...headers };
           
           // Set authentication based on type
@@ -85,43 +86,57 @@ export class CustomProvider {
               testHeaders['Authorization'] = `Bearer ${key}`;
           }
 
-          const response = await fetch(`${baseUrl.replace(/\/$/, '')}${endpoint}`, {
-            method: 'GET',
-            headers: testHeaders,
-            timeout: 10000
-          });
-
-          if (response.ok) {
-            return { 
-              success: true, 
-              details: { 
-                endpoint: `${baseUrl}${endpoint}`,
-                status: response.status
-              }
-            };
-          } else if (response.status === 401 || response.status === 403) {
-            return { 
-              success: false, 
-              error: `Authentication failed: ${response.status} ${response.statusText}` 
-            };
-          }
+          // Create an AbortController for timeout
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 10000);
           
-          lastError = `${response.status} ${response.statusText}`;
-        } catch (error) {
-          lastError = (error as Error).message;
-          continue; // Try next endpoint
-        }
-      }
+          try {
+            const response = await fetch(`${baseUrl.replace(/\/$/, '')}${endpoint}`, {
+              method: 'GET',
+              headers: testHeaders,
+              signal: controller.signal
+            });
+            clearTimeout(timeoutId);
 
-      return { 
-        success: false, 
-        error: `Failed to connect to custom provider: ${lastError}` 
-      };
+            if (response.ok) {
+              return { 
+                success: true, 
+                details: { 
+                  endpoint: `${baseUrl}${endpoint}`,
+                  status: response.status
+                }
+              };
+            } else if (response.status === 401 || response.status === 403) {
+              return { 
+                success: false, 
+                error: `Authentication failed: ${response.status} ${response.statusText}` 
+              };
+            }
+            
+            lastError = `${response.status} ${response.statusText}`;
+          } catch (error) {
+            clearTimeout(timeoutId);
+            lastError = (error as Error).message;
+            continue; // Try next endpoint
+          }
+        }
+
+        return { 
+          success: false, 
+          error: `Failed to connect to custom provider: ${lastError}` 
+        };
+      } catch (error) {
+        console.error(`[CustomProvider] Network error during validation:`, error);
+        return { 
+          success: false, 
+          error: `Network error: ${(error as Error).message}` 
+        };
+      }
     } catch (error) {
-      console.error(`[CustomProvider] Network error during validation:`, error);
+      console.error(`[CustomProvider] Outer validation error:`, error);
       return { 
         success: false, 
-        error: `Network error: ${(error as Error).message}` 
+        error: `Validation error: ${(error as Error).message}` 
       };
     }
   }
@@ -285,7 +300,7 @@ export function createStreamingLLM(options: FactoryLLMOptions): FactoryStreaming
   const headers = prepareHeaders({ apiKey, baseUrl, ...config });
 
   return {
-    streamChat: async (messages: FactoryChatMessage[]): Promise<Response> => {
+    streamChat: async (messages: FactoryChatMessage[]): Promise<globalThis.Response> => {
       console.log("[CustomProvider] Starting streaming request");
 
       const endpoint = `${baseUrl.replace(/\/$/, '')}/v1/chat/completions`;
@@ -306,7 +321,7 @@ export function createStreamingLLM(options: FactoryLLMOptions): FactoryStreaming
         throw new Error(`Custom provider API error: ${response.status} ${response.statusText}`);
       }
 
-      return response;
+      return response as globalThis.Response;
     }
   };
 }
